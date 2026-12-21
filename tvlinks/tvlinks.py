@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Turns video page links (RTVE, Atresplayer clips, regional TVs, Vimeo...) into a direct URL the TV
-can play, using yt-dlp. Runs on any always-on Linux box on the LAN; the TV remote (remote/share.js) calls
+"""Turns video page links (YouTube, RTVE, Atresplayer clips, regional TVs, Vimeo...) into a direct URL
+the TV can play, using yt-dlp; when the video and the sound come apart (YouTube) it joins them into an
+HLS stream served from here (/hls/). Runs on any always-on Linux box on the LAN; the TV remote (remote/share.js) calls
 GET /resolve?u=<link> and opens the result in Pantalla. Content with DRM cannot be resolved.
 
 It also turns the TV on, since nothing on the TV answers while it is off: the TV registers itself
@@ -9,10 +10,12 @@ Wake-on-LAN packet ("Turn on with mobile" must be on in the TV menu). GET /tv is
 (icon and manifest below): it shows the TV remote inside it while the TV answers, and the power button
 while it does not."""
 import base64
+import hashlib
 import ipaddress
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -25,23 +28,116 @@ PORT = 8097
 HERE = os.path.dirname(os.path.abspath(__file__))
 YTDLP = os.path.join(HERE, 'yt-dlp')
 WAKE = os.path.join(HERE, 'wake.json')  # {"mac", "ip", "port"} sent by the TV, kept on this box only  # zipapp, kept up to date by `yt-dlp -U` from cron
-# webOS 3.9 plays H.264 MP4 and HLS: prefer one progressive MP4, then HLS, up to 1080p
+# webOS 3.9 plays H.264 MP4 and HLS: prefer one progressive MP4, then HLS, up to 1080p. YouTube no
+# longer offers video and sound in one file, so then H.264 video + AAC sound, joined here (see remux).
 FORMAT = ('best[ext=mp4][vcodec^=avc1][height<=1080][protocol^=http]'
           '/best[ext=mp4][height<=1080][protocol^=http]'
-          '/best[protocol^=m3u8][height<=1080]/best[height<=1080]/best')
+          '/best[protocol^=m3u8][height<=1080]'
+          '/bv*[vcodec^=avc1][height<=1080][protocol^=http]+ba[ext=m4a][protocol^=http]'
+          '/best[height<=1080]/best')
 
 
-def resolve(link):
+def resolve(link, host):
     p = subprocess.run([sys.executable, YTDLP, '-J', '--no-playlist', '--no-warnings', '-f', FORMAT, link],
                        capture_output=True, text=True, timeout=90)
     if p.returncode != 0:
         err = (p.stderr.strip().splitlines() or ['yt-dlp error'])[-1]
         return 422, {'error': err.replace('ERROR: ', '')}
     info = json.loads(p.stdout)
+    parts = info.get('requested_formats') or []
+    if not info.get('url') and len(parts) == 2:
+        code, out = remux(link, parts)
+        if code != 200:
+            return code, out
+        return 200, {'url': 'http://%s/hls/%s/index.m3u8' % (host, out), 'title': info.get('title') or '',
+                     'ext': 'm3u8', 'protocol': 'm3u8', 'headers': {}}
     if not info.get('url'):
         return 422, {'error': 'no hi ha cap format que la TV pugui reproduir'}
     return 200, {'url': info['url'], 'title': info.get('title') or '', 'ext': info.get('ext'),
                  'protocol': info.get('protocol'), 'headers': info.get('http_headers') or {}}
+
+
+# --- Joining separate video and sound (YouTube) -----------------------------------------------------
+# The TV's player cannot take video and sound from two addresses, so ffmpeg copies both (no re-encoding,
+# little CPU) into one HLS stream in HLS_DIR, served at /hls/<id>/. It downloads faster than real time
+# (about 2x for 1080p60), so the TV starts once a few segments exist and the rest keeps coming
+# (an EVENT playlist, closed with ENDLIST at the end). One job at a time: a new link stops the previous
+# one; old folders are deleted. The googlevideo addresses only work from this box (they are tied to
+# its IP) and with the headers yt-dlp used, which ffmpeg sends too.
+HLS_DIR = os.path.join('/tmp', 'tvlinks-hls')
+HLS_KEEP = 3            # folders kept (the newest), and none older than HLS_MAX_AGE
+HLS_MAX_AGE = 6 * 3600
+HLS_READY = 2           # segments written before the TV is told to start
+HLS_WAIT = 45           # seconds to wait for them
+jobs = {}               # id -> Popen
+jobs_lock = threading.Lock()
+
+
+def hls_clean(keep_id):
+    try:
+        names = [n for n in os.listdir(HLS_DIR) if re.fullmatch(r'[0-9a-f]{12}', n)]
+    except OSError:
+        return
+    names.sort(key=lambda n: os.path.getmtime(os.path.join(HLS_DIR, n)), reverse=True)
+    now = time.time()
+    for i, n in enumerate(names):
+        d = os.path.join(HLS_DIR, n)
+        if n != keep_id and (i >= HLS_KEEP or now - os.path.getmtime(d) > HLS_MAX_AGE) and n not in jobs:
+            shutil.rmtree(d, ignore_errors=True)
+
+
+def hls_segments(d):
+    try:
+        with open(os.path.join(d, 'index.m3u8')) as f:
+            text = f.read()
+    except OSError:
+        return 0, False
+    return text.count('#EXTINF'), '#EXT-X-ENDLIST' in text
+
+
+def remux(link, parts):
+    jid = hashlib.sha1(link.encode()).hexdigest()[:12]
+    d = os.path.join(HLS_DIR, jid)
+    with jobs_lock:
+        p = jobs.get(jid)
+        n, ended = hls_segments(d)
+        if not ended and not (p and p.poll() is None):
+            # stop the previous video (one TV, one stream) and start this one
+            for other, op in list(jobs.items()):
+                if op.poll() is None:
+                    op.terminate()
+                jobs.pop(other, None)
+            shutil.rmtree(d, ignore_errors=True)
+            os.makedirs(d)
+            args = ['ffmpeg', '-nostdin', '-loglevel', 'error']
+            for f in parts:
+                h = dict(f.get('http_headers') or {})
+                ua = h.pop('User-Agent', '')
+                args += ['-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5',
+                         '-user_agent', ua, '-headers', ''.join('%s: %s\r\n' % kv for kv in h.items()),
+                         '-i', f['url']]
+            vi = 0 if parts[0].get('vcodec') not in (None, 'none') else 1
+            args += ['-map', '%d:v:0' % vi, '-map', '%d:a:0' % (1 - vi), '-c', 'copy',
+                     '-f', 'hls', '-hls_time', '6', '-hls_list_size', '0', '-hls_playlist_type', 'event',
+                     '-hls_segment_filename', os.path.join(d, 's%05d.ts'), os.path.join(d, 'index.m3u8')]
+            log = open(os.path.join(d, 'ffmpeg.log'), 'w')
+            p = jobs[jid] = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+            sys.stderr.write('%s remux %s -> %s\n' % (time.strftime('%d/%b/%Y %H:%M:%S'), link, jid))
+        hls_clean(jid)
+    end = time.time() + HLS_WAIT
+    while time.time() < end:
+        n, ended = hls_segments(d)
+        if n >= HLS_READY or ended:
+            return 200, jid
+        if p and p.poll() is not None:
+            try:
+                with open(os.path.join(d, 'ffmpeg.log')) as f:
+                    err = (f.read().strip().splitlines() or ['ffmpeg'])[-1]
+            except OSError:
+                err = 'ffmpeg'
+            return 502, {'error': "no s'ha pogut preparar el vídeo: " + err[-200:]}
+        time.sleep(0.5)
+    return 504, {'error': 'el vídeo triga massa a arribar'}
 
 
 def load_tv():
@@ -379,16 +475,39 @@ class Handler(BaseHTTPRequestHandler):
                 with open(WAKE, 'w') as f:
                     json.dump(tv, f)
             return self.reply(200, {'ok': True})
+        m = re.fullmatch(r'/hls/([0-9a-f]{12})/(index\.m3u8|s\d{5}\.ts)', u.path)
+        if m:
+            return self.send_hls(os.path.join(HLS_DIR, m.group(1), m.group(2)))
         if u.path != '/resolve':
             return self.reply(404, {'error': 'not found'})
         link = (q.get('u') or [''])[0].strip()
         if not link.startswith(('http://', 'https://')):
             return self.reply(400, {'error': 'enllaç no vàlid'})
+        # the address the TV used to reach this box, for the /hls/ URL it gets back
+        host = self.headers.get('Host') or '%s:%d' % (self.server.server_address[0], PORT)
+        if not re.fullmatch(r'[A-Za-z0-9.\-]+(:\d+)?|\[[0-9a-fA-F:]+\](:\d+)?', host):
+            return self.reply(400, {'error': 'Host no vàlid'})
         try:
-            code, body = resolve(link)
+            code, body = resolve(link, host)
         except subprocess.TimeoutExpired:
             code, body = 504, {'error': 'yt-dlp ha trigat massa'}
         self.reply(code, body)
+
+    def send_hls(self, path):
+        try:
+            with open(path, 'rb') as f:
+                data = f.read()
+        except OSError:
+            return self.reply(404, {'error': 'not found'})
+        playlist = path.endswith('.m3u8')
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/vnd.apple.mpegurl' if playlist else 'video/mp2t')
+        # the playlist grows while ffmpeg works: never cached; segments never change
+        self.send_header('Cache-Control', 'no-store' if playlist else 'max-age=86400')
+        self.send_header('Access-Control-Allow-Origin', '*')
+        self.send_header('Content-Length', str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
 
     def reply(self, code, body, ctype=None):
         if isinstance(body, bytes):

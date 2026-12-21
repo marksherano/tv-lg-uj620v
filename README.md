@@ -28,7 +28,7 @@ Home-made apps and tools for an **LG 49UJ620V** (2017, webOS 3.9) rooted with
 | [`jellyfin/`](jellyfin) | **Jellyfin Lite** — lightweight [Jellyfin](https://jellyfin.org) client: home with "Continue watching", "Next up" and recently added, one tab per library (A–Z, recently added, unwatched…), shows by season, details with synopsis, search, subtitles, audio track switching, skip intro and credits button and automatic next episode. Sign in with Quick Connect (a code on screen) or user and password; playback position is saved on the server. Plays MP4/MOV (H.264, HEVC) and WebM directly; the server converts everything else (MKV…) to HLS. |
 | [`pantalla/`](pantalla) | **Pantalla** — TV app that shows what the phone sends: photos (slideshow; up turns a photo, down fills the screen with it) and videos (including iPhone HEVC `.mov`). |
 | [`arrencada/`](arrencada) | **Arrencada** — invisible app the TV opens by itself at power-on, which starts the Homebrew Channel services (telnet, ssh, remote…) without opening it. |
-| [`tvlinks/`](tvlinks) | **tvlinks** — service for an always-on Linux computer at home that uses yt-dlp to turn video page links (RTVE, Atresplayer clips, regional broadcasters, Vimeo…) into a direct address the TV can play (DRM content doesn't work). It also turns the TV on from the phone. |
+| [`tvlinks/`](tvlinks) | **tvlinks** — service for an always-on Linux computer at home that uses yt-dlp to turn video page links (YouTube, RTVE, Atresplayer clips, regional broadcasters, Vimeo…) into a direct address the TV can play (DRM content doesn't work), YouTube included (it joins video and sound with ffmpeg). It also turns the TV on from the phone. |
 | [`tvtool/`](tvtool) | Computer-side tools (Python): one-step installer (`install.py`), root telnet console, file upload, app debugging over CDP, clean-up script (*debloat*). |
 | [`build/make_ipk.py`](build/make_ipk.py) | Packs an app folder into an installable `.ipk`. |
 
@@ -191,9 +191,12 @@ If something goes wrong:
 ## Video links with yt-dlp
 
 The TV can't run yt-dlp (its Python is too old), so another always-on computer on the local network
-(a mini PC, a Linux NAS…) with Python 3 does it. When the link you send isn't YouTube, 3Cat or a
-direct file, the remote asks `<service>/resolve?u=<link>` and opens the result (MP4 or HLS, up to
-1080p) in Pantalla. The service only answers on the local network.
+(a mini PC, a Linux NAS…) with Python 3 and ffmpeg does it. When the link you send isn't 3Cat or a
+direct file (YouTube included), the remote asks `<service>/resolve?u=<link>` and opens the result (MP4
+or HLS, up to 1080p) in Pantalla. YouTube now gives the video and the sound separately, which the TV
+cannot play together: the service joins them with ffmpeg, without re-encoding, into an HLS stream it
+serves itself (`/hls/`), and the TV starts after about 10 seconds while the rest keeps coming. The
+service only answers on the local network.
 
 Installing it on the computer (no root; started from the user's `crontab`, yt-dlp updates itself daily):
 

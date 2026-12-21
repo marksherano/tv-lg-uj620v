@@ -122,31 +122,13 @@ module.exports = function (luna, send) {
     var u = String(q.u || '').trim(), m;
     if (!/^https?:\/\//i.test(u)) return send(res, 400, { error: T('enllaç no vàlid') });
     remember(u);
-    if ((m = /(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|live\/|embed\/))([A-Za-z0-9_-]{11})/.exec(u))) {
-      // the app's own deeplinkingParams format ("v=$CONTENTID"); a full URL just opens the home screen.
-      // A running YouTube ignores it (and so does DIAL), so it is closed first; relaunched sooner than
-      // ~8 s it resumes the old instance on its home screen. With more than one account it asks who
-      // is watching, then plays the video.
-      var yt = m[1];
-      var go = function () {
-        luna('luna://com.webos.applicationManager/launch',
-          { id: 'youtube.leanback.v4', params: { contentTarget: 'v=' + yt } }, function () {});
-      };
-      return luna('luna://com.webos.applicationManager/running', {}, function (r) {
-        var on = (r.running || []).some(function (a) { return a.id === 'youtube.leanback.v4'; });
-        send(res, 200, { returnValue: true });
-        if (!on) return go();
-        luna('luna://com.webos.applicationManager/closeByAppId', { id: 'youtube.leanback.v4' }, function () {
-          setTimeout(go, 8000);
-        });
-      });
-    }
     if ((m = /3cat\.cat\/.*\/video\/(\d+)/.exec(u) || /ccma\.cat\/.*\/video\/(\d+)/.exec(u))) {
       return luna('luna://com.webos.applicationManager/launch', { id: 'cat.tresc.lite', params: { play: m[1] } },
         function (r) { send(res, 200, r); });
     }
     var ext = path.extname(u.split(/[?#]/)[0]).toLowerCase();
     var type = /\.(mp4|m4v|mov|webm|mkv|m3u8)$/.test(ext) ? 'video' : (/\.(jpe?g|png|gif|webp)$/.test(ext) ? 'photo' : null);
+    // YouTube and any other video page: tvlinks (yt-dlp) finds the video and it opens in Pantalla
     if (!type) return resolveAndShow(u, res);
     show(u, type, path.basename(u.split(/[?#]/)[0]), res);
   }
@@ -241,7 +223,7 @@ module.exports = function (luna, send) {
     var done = false, base;
     function fail(msg) { if (!done) { done = true; send(res, 200, { returnValue: false, error: msg }); } }
     try { base = JSON.parse(fs.readFileSync(CONFIG, 'utf8')).tvlinks; } catch (e) { /* no config */ }
-    if (!base) return fail(T('Només enllaços de YouTube, 3Cat o de fotos i vídeos directes (el servei tvlinks no està configurat)'));
+    if (!base) return fail(T('Només enllaços de 3Cat o de fotos i vídeos directes (el servei tvlinks no està configurat)'));
     var req = http.get(base.replace(/\/+$/, '') + '/resolve?u=' + encodeURIComponent(u), function (r) {
       var body = '';
       r.setEncoding('utf8');
