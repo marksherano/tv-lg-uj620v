@@ -1,5 +1,8 @@
 /* Pantalla — shows photos/videos sent from the phone (via the web remote). Chromium 38: ES5 only.
-   Launch params: { items: [{ url, type: 'photo'|'video', name }], start: 0 } */
+   Launch params: { items: [{ url, type: 'photo'|'video', name, page, dur, off, at }], start: 0 }
+   Videos from a page (YouTube…) also carry `page` (the link, to ask the remote for it again: a playlist
+   item has no `url` until it comes up), `dur` (length in s), `off` (the stream's time 0 is at this point
+   of the video) and `at` (seek there once loaded). */
 (function () {
   'use strict';
   translatePage();
@@ -30,15 +33,75 @@
     updBar();
   }
   function cur() { return items[idx]; }
+
+  // Position and length in the video's own time. A stream joined by tvlinks from a later point (YouTube
+  // with t=…, or after a seek) starts at it.off; while tvlinks is still joining it, the player has no
+  // duration, so the one yt-dlp gave is used.
+  function pos() { var it = cur(); return video.currentTime + (it && it.off || 0); }
+  function total() {
+    var it = cur(), d = video.duration;
+    if (isFinite(d) && d > 0 && !(it && it.dur && d + (it.off || 0) < it.dur - 30)) return d + (it.off || 0);
+    return it && it.dur || (isFinite(d) ? d : 0);
+  }
+  // how far the player can go now (a joined stream grows while it plays)
+  function reach() {
+    var s = video.seekable;
+    if (s && s.length) return s.end(s.length - 1);
+    return isFinite(video.duration) ? video.duration : 0;
+  }
+  function seekTo(s) {
+    var it = cur();
+    if (!it || it.type !== 'video') return;
+    var d = total();
+    s = Math.max(0, d ? Math.min(s, d - 1) : s);
+    var t = s - (it.off || 0), end = reach();
+    if (t >= 0 && t <= end - 1) { video.currentTime = t; return; }
+    // before where this stream begins, or beyond what tvlinks has joined so far: ask for it from there
+    if (it.page) return restart(it, s);
+    if (end) video.currentTime = Math.max(0, Math.min(t, end - 1));
+  }
+
+  // the web remote on this TV asks tvlinks (GET /api/resolve)
+  var RESOLVE = 'http://127.0.0.1:8080/api/resolve', asking = 0;
+  function resolve(it, s, cb) {
+    var n = ++asking, x = new XMLHttpRequest();
+    x.open('GET', RESOLVE + '?u=' + encodeURIComponent(it.page) + (s ? '&t=' + Math.floor(s) : ''), true);
+    x.timeout = 110000;
+    x.onload = function () {
+      if (n !== asking) return;
+      var j = null;
+      try { j = JSON.parse(x.responseText); } catch (e) { /* not JSON */ }
+      cb(j && j.url ? j : null, j && j.error);
+    };
+    x.onerror = x.ontimeout = function () { if (n === asking) cb(null, ''); };
+    x.send();
+  }
+  function play(it) { video.src = it.url; video.load(); video.play(); }
+  function restart(it, s) {
+    $('msg').textContent = T('Carregant…');
+    video.pause();
+    resolve(it, s, function (j, err) {
+      if (cur() !== it) return;
+      if (!j) {
+        $('msg').textContent = err || T('Aquesta TV no pot reproduir aquest vídeo');
+        if (items.length > 1) slideTimer = setTimeout(function () { show(idx + 1); }, 3000);
+        return;
+      }
+      it.url = j.url; it.off = j.off || 0; it.at = j.at || 0;
+      if (j.dur) it.dur = j.dur;
+      if (j.name && !it.name) it.name = j.name;
+      play(it);
+    });
+  }
   function updBar() {
     var it = cur(); if (!it) return;
     $('title').textContent = it.name || T(it.type === 'video' ? 'Vídeo' : 'Foto');
     var n = items.length > 1 ? T('{0} de {1}', idx + 1, items.length) : '';
     if (it.type === 'video') {
-      var d = video.duration || 0;
+      var d = total(), p = pos();
       $('prog').className = '';
-      $('fill').style.width = (d ? video.currentTime / d * 100 : 0) + '%';
-      $('info').textContent = [n, fmtT(video.currentTime) + (d ? ' / ' + fmtT(d) : ''), video.paused ? T('❚❚ En pausa') : '']
+      $('fill').style.width = (d ? Math.min(100, p / d * 100) : 0) + '%';
+      $('info').textContent = [n, fmtT(p) + (d ? ' / ' + fmtT(d) : ''), video.paused ? T('❚❚ En pausa') : '']
         .filter(Boolean).join('  ·  ');
       $('help').textContent = T('OK pausa · ◀ ▶ 10 s') + (items.length > 1 ? T(' · ▲ ▼ anterior / següent') : '') + T(' · ENRERE sortir');
     } else {
@@ -59,7 +122,8 @@
     if (it.type === 'video') {
       $('p0').className = $('p1').className = 'layer photo';
       video.className = 'layer';
-      video.src = it.url; video.load(); video.play();
+      if (it.url) play(it);
+      else { video.removeAttribute('src'); video.load(); restart(it, 0); }   // a playlist item: ask for it now
     } else {
       video.pause(); video.removeAttribute('src'); video.load(); video.className = 'layer hidden';
       // cross-fade between the two photo layers once the new image has loaded
@@ -106,6 +170,10 @@
     if (items.length > 1) slideTimer = setTimeout(function () { show(idx + 1); }, 3000);
   });
   video.addEventListener('playing', function () { $('msg').textContent = ''; });
+  video.addEventListener('loadedmetadata', function () {
+    var it = cur();
+    if (it && it.at) { var a = it.at; it.at = 0; video.currentTime = a; }
+  });
   video.addEventListener('waiting', function () { $('msg').textContent = T('Carregant…'); });
 
   function load() {
@@ -124,8 +192,8 @@
     if (!it) return;
     if (it.type === 'video') {
       if (k === 13 || k === 415 || k === 19) { if (video.paused && k !== 19) video.play(); else video.pause(); }
-      else if (k === 37 || k === 412) video.currentTime = Math.max(0, video.currentTime - (k === 412 ? 60 : 10));
-      else if (k === 39 || k === 417) video.currentTime = Math.min((video.duration || 1) - 1, video.currentTime + (k === 417 ? 60 : 10));
+      else if (k === 37 || k === 412) seekTo(pos() - (k === 412 ? 60 : 10));
+      else if (k === 39 || k === 417) seekTo(pos() + (k === 417 ? 60 : 10));
       else if (k === 38) show(idx - 1);
       else if (k === 40) show(idx + 1);
       else return;
@@ -158,19 +226,18 @@
     if (!it) return null;
     var photo = it.type !== 'video';
     return { title: it.name || T(photo ? 'Foto' : 'Vídeo'), sub: items.length > 1 ? T('{0} de {1}', idx + 1, items.length) : '',
-             photo: photo, t: photo ? 0 : video.currentTime, d: photo ? 0 : video.duration,
+             photo: photo, t: photo ? 0 : pos(), d: photo ? 0 : total(),
              paused: photo ? paused || items.length < 2 : video.paused, next: items.length > 1, prev: items.length > 1 };
   }, function (c, v) {
     var it = cur();
     if (!it) return;
-    var d = video.duration || 1e9;
     if (c === 'close') return window.close();
     if (c === 'next') show(idx + 1);
     else if (c === 'prev') show(idx - 1);
     else if (it.type === 'video') {
       if (c === 'toggle') { if (video.paused) video.play(); else video.pause(); }
-      else if (c === 'seek') video.currentTime = Math.max(0, Math.min(v, d - 1));
-      else if (c === 'skip') video.currentTime = Math.max(0, Math.min(video.currentTime + v, d - 1));
+      else if (c === 'seek') seekTo(v);
+      else if (c === 'skip') seekTo(pos() + v);
       else return;
     } else if (c === 'toggle') { paused = !paused; schedule(); }
     else return;

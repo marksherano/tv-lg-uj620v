@@ -196,7 +196,10 @@ direct file (YouTube included), the remote asks `<service>/resolve?u=<link>` and
 or HLS, up to 1080p) in Pantalla. YouTube now gives the video and the sound separately, which the TV
 cannot play together: the service joins them with ffmpeg, without re-encoding, into an HLS stream it
 serves itself (`/hls/`), and the TV starts after about 10 seconds while the rest keeps coming. The
-service only answers on the local network.
+progress bar shows the whole video: jumping to a part that is not ready yet starts it again from there
+(another ~10 s). A link with a time (`&t=1m30s`) starts there, and a playlist link (`&list=…`) plays
+its videos one after another (up to 100), each prepared when it comes up. The service only answers on
+the local network.
 
 Installing it on the computer (no root; started from the user's `crontab`, yt-dlp updates itself daily):
 

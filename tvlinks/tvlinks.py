@@ -2,7 +2,8 @@
 """Turns video page links (YouTube, RTVE, Atresplayer clips, regional TVs, Vimeo...) into a direct URL
 the TV can play, using yt-dlp; when the video and the sound come apart (YouTube) it joins them into an
 HLS stream served from here (/hls/). Runs on any always-on Linux box on the LAN; the TV remote (remote/share.js) calls
-GET /resolve?u=<link> and opens the result in Pantalla. Content with DRM cannot be resolved.
+GET /resolve?u=<link>[&t=<seconds to start at>] and opens the result in Pantalla, and
+GET /list?u=<playlist> for the videos of a playlist. Content with DRM cannot be resolved.
 
 It also turns the TV on, since nothing on the TV answers while it is off: the TV registers itself
 (GET /wake/register?mac=…&port=…, its IP is taken from the request) and GET or POST /wake sends it a
@@ -37,24 +38,53 @@ FORMAT = ('best[ext=mp4][vcodec^=avc1][height<=1080][protocol^=http]'
           '/best[height<=1080]/best')
 
 
-def resolve(link, host):
+def resolve(link, host, start=0):
+    """start (seconds): where the TV should begin. A joined stream (remux) begins there itself and its
+    time 0 is `offset`; with a direct URL the TV seeks to `start` itself (offset 0)."""
     p = subprocess.run([sys.executable, YTDLP, '-J', '--no-playlist', '--no-warnings', '-f', FORMAT, link],
                        capture_output=True, text=True, timeout=90)
     if p.returncode != 0:
         err = (p.stderr.strip().splitlines() or ['yt-dlp error'])[-1]
         return 422, {'error': err.replace('ERROR: ', '')}
     info = json.loads(p.stdout)
+    dur = info.get('duration') or 0
+    start = max(0, int(start or 0))
     parts = info.get('requested_formats') or []
     if not info.get('url') and len(parts) == 2:
-        code, out = remux(link, parts)
+        if dur and start >= dur - 5:
+            start = 0
+        code, out = remux(link, parts, start)
         if code != 200:
             return code, out
         return 200, {'url': 'http://%s/hls/%s/index.m3u8' % (host, out), 'title': info.get('title') or '',
-                     'ext': 'm3u8', 'protocol': 'm3u8', 'headers': {}}
+                     'ext': 'm3u8', 'protocol': 'm3u8', 'headers': {}, 'duration': dur,
+                     'start': start, 'offset': start}
     if not info.get('url'):
         return 422, {'error': 'no hi ha cap format que la TV pugui reproduir'}
     return 200, {'url': info['url'], 'title': info.get('title') or '', 'ext': info.get('ext'),
-                 'protocol': info.get('protocol'), 'headers': info.get('http_headers') or {}}
+                 'protocol': info.get('protocol'), 'headers': info.get('http_headers') or {},
+                 'duration': dur, 'start': start, 'offset': 0}
+
+
+def playlist(link):
+    """The videos of a playlist (YouTube list=…), without resolving them: [{url, title, duration}]."""
+    p = subprocess.run([sys.executable, YTDLP, '-J', '--flat-playlist', '--yes-playlist', '--no-warnings',
+                        '--playlist-end', str(LIST_MAX), link], capture_output=True, text=True, timeout=90)
+    if p.returncode != 0:
+        err = (p.stderr.strip().splitlines() or ['yt-dlp error'])[-1]
+        return 422, {'error': err.replace('ERROR: ', '')}
+    info = json.loads(p.stdout)
+    out = []
+    for e in info.get('entries') or []:
+        u = e.get('url') or ''
+        if e.get('ie_key') == 'Youtube' or re.fullmatch(r'[A-Za-z0-9_-]{11}', u):
+            u = 'https://www.youtube.com/watch?v=' + (e.get('id') or u)
+        if u.startswith(('http://', 'https://')):
+            out.append({'url': u, 'id': e.get('id') or '', 'title': e.get('title') or '',
+                        'duration': e.get('duration') or 0})
+    if not out:
+        return 422, {'error': 'la llista és buida'}
+    return 200, {'title': info.get('title') or '', 'items': out}
 
 
 # --- Joining separate video and sound (YouTube) -----------------------------------------------------
@@ -69,6 +99,7 @@ HLS_KEEP = 3            # folders kept (the newest), and none older than HLS_MAX
 HLS_MAX_AGE = 6 * 3600
 HLS_READY = 2           # segments written before the TV is told to start
 HLS_WAIT = 45           # seconds to wait for them
+LIST_MAX = 100          # videos taken from a playlist
 jobs = {}               # id -> Popen
 jobs_lock = threading.Lock()
 
@@ -95,8 +126,9 @@ def hls_segments(d):
     return text.count('#EXTINF'), '#EXT-X-ENDLIST' in text
 
 
-def remux(link, parts):
-    jid = hashlib.sha1(link.encode()).hexdigest()[:12]
+def remux(link, parts, start=0):
+    # a start point (-ss before each input: ffmpeg seeks with HTTP ranges) is a stream of its own
+    jid = hashlib.sha1(('%s#%d' % (link, start)).encode()).hexdigest()[:12]
     d = os.path.join(HLS_DIR, jid)
     with jobs_lock:
         p = jobs.get(jid)
@@ -114,8 +146,10 @@ def remux(link, parts):
                 h = dict(f.get('http_headers') or {})
                 ua = h.pop('User-Agent', '')
                 args += ['-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5',
-                         '-user_agent', ua, '-headers', ''.join('%s: %s\r\n' % kv for kv in h.items()),
-                         '-i', f['url']]
+                         '-user_agent', ua, '-headers', ''.join('%s: %s\r\n' % kv for kv in h.items())]
+                if start:
+                    args += ['-ss', str(start)]
+                args += ['-i', f['url']]
             vi = 0 if parts[0].get('vcodec') not in (None, 'none') else 1
             args += ['-map', '%d:v:0' % vi, '-map', '%d:a:0' % (1 - vi), '-c', 'copy',
                      '-f', 'hls', '-hls_time', '6', '-hls_list_size', '0', '-hls_playlist_type', 'event',
@@ -478,17 +512,24 @@ class Handler(BaseHTTPRequestHandler):
         m = re.fullmatch(r'/hls/([0-9a-f]{12})/(index\.m3u8|s\d{5}\.ts)', u.path)
         if m:
             return self.send_hls(os.path.join(HLS_DIR, m.group(1), m.group(2)))
-        if u.path != '/resolve':
+        if u.path not in ('/resolve', '/list'):
             return self.reply(404, {'error': 'not found'})
         link = (q.get('u') or [''])[0].strip()
         if not link.startswith(('http://', 'https://')):
             return self.reply(400, {'error': 'enllaç no vàlid'})
+        if u.path == '/list':
+            try:
+                return self.reply(*playlist(link))
+            except subprocess.TimeoutExpired:
+                return self.reply(504, {'error': 'yt-dlp ha trigat massa'})
+        start = (q.get('t') or ['0'])[0]
+        start = int(start) if start.isdigit() else 0
         # the address the TV used to reach this box, for the /hls/ URL it gets back
         host = self.headers.get('Host') or '%s:%d' % (self.server.server_address[0], PORT)
         if not re.fullmatch(r'[A-Za-z0-9.\-]+(:\d+)?|\[[0-9a-fA-F:]+\](:\d+)?', host):
             return self.reply(400, {'error': 'Host no vàlid'})
         try:
-            code, body = resolve(link, host)
+            code, body = resolve(link, host, start)
         except subprocess.TimeoutExpired:
             code, body = 504, {'error': 'yt-dlp ha trigat massa'}
         self.reply(code, body)

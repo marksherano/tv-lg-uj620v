@@ -197,7 +197,10 @@ enviat no és de 3Cat ni un fitxer directe (també els de YouTube), el comandame
 `<servei>/resolve?u=<enllaç>` i obre el resultat (MP4 o HLS, fins a 1080p) a Pantalla. Ara YouTube dona
 el vídeo i el so per separat, i la TV no els pot reproduir junts: el servei els ajunta amb ffmpeg, sense
 recodificar, en un HLS que serveix ell mateix (`/hls/`), i la TV comença al cap d'uns 10 segons mentre
-va arribant la resta. El servei només respon a la xarxa local.
+va arribant la resta. La barra de progrés mostra tot el vídeo: si saltes a una part que encara no està
+preparada, el torna a començar des d'allà (uns altres 10 s). Un enllaç amb minut (`&t=1m30s`) comença
+en aquell punt, i un enllaç de llista (`&list=…`) en reprodueix els vídeos un darrere l'altre (fins a
+100), i cadascun es prepara quan li toca. El servei només respon a la xarxa local.
 
 Instal·lació a l'ordinador (sense root; s'arrenca amb el `crontab` de l'usuari i yt-dlp s'actualitza cada dia):
 
