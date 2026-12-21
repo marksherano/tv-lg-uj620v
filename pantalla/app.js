@@ -6,6 +6,7 @@
 
   var SLIDE_MS = 8000;
   var items = [], idx = 0, slideTimer = null, paused = false, barTimer = null, front = 0;
+  var turn = 0, zoom = false;   // current photo: quarter turns clockwise, filling the screen (cropped)
   var video = document.getElementById('video');
   function $(id) { return document.getElementById(id); }
   function pad(n) { return (n < 10 ? '0' : '') + n; }
@@ -31,7 +32,7 @@
   function cur() { return items[idx]; }
   function updBar() {
     var it = cur(); if (!it) return;
-    $('title').textContent = it.name || (it.type === 'video' ? 'Vídeo' : 'Foto');
+    $('title').textContent = it.name || T(it.type === 'video' ? 'Vídeo' : 'Foto');
     var n = items.length > 1 ? T('{0} de {1}', idx + 1, items.length) : '';
     if (it.type === 'video') {
       var d = video.duration || 0;
@@ -43,7 +44,8 @@
     } else {
       $('prog').className = 'hidden';
       $('info').textContent = [n, items.length > 1 ? T(paused ? '❚❚ Passi aturat' : '▶ Passi automàtic') : ''].filter(Boolean).join('  ·  ');
-      $('help').textContent = (items.length > 1 ? T('◀ ▶ anterior / següent · OK atura el passi · ') : '') + T('ENRERE sortir');
+      $('help').textContent = (items.length > 1 ? T('◀ ▶ anterior / següent · OK atura el passi · ') : '') +
+        T('▲ gira · ▼ omple la pantalla · ') + T('ENRERE sortir');
     }
   }
   setInterval(function () { if (cur() && cur().type === 'video' && $('bar').className === '') updBar(); }, 1000);
@@ -65,6 +67,7 @@
       img.onload = function () {
         if (cur() !== it) return;
         front = 1 - front;
+        turn = 0; zoom = false; frame($('p' + front));
         $('p' + front).style.backgroundImage = 'url("' + it.url + '")';
         $('p' + front).className = 'layer photo on';
         $('p' + (1 - front)).className = 'layer photo';
@@ -75,6 +78,23 @@
     }
     showBar();
   }
+  // Turned a quarter, the layer is swapped to 1080x1920 and centred, so the photo still fits the screen
+  function frame(el) {
+    var side = turn % 2 === 1;
+    el.style.webkitTransform = turn ? 'rotate(' + turn * 90 + 'deg)' : '';
+    el.style.width = side ? '1080px' : '';
+    el.style.height = side ? '1920px' : '';
+    el.style.left = side ? '420px' : '';
+    el.style.top = side ? '-420px' : '';
+    el.style.backgroundSize = zoom ? 'cover' : '';
+  }
+  function photoTool(k) {
+    if (k === 38) turn = (turn + 1) % 4; else zoom = !zoom;
+    frame($('p' + front));
+    // looking closely at a photo: hold the slideshow
+    if (items.length > 1 && !paused) { paused = true; schedule(); }
+  }
+
   function schedule() {
     clearTimeout(slideTimer);
     if (items.length > 1 && !paused) slideTimer = setTimeout(function () { show(idx + 1); }, SLIDE_MS);
@@ -113,9 +133,35 @@
       if (k === 37) show(idx - 1);
       else if (k === 39) show(idx + 1);
       else if (k === 13) { paused = !paused; schedule(); }
-      else if (k !== 38 && k !== 40) return;
+      else if (k === 38 || k === 40) photoTool(k);
+      else return;
     }
     ev.preventDefault();
+    showBar();
+  });
+
+  // the phone shows and drives what is on screen through the web remote (np.js)
+  NP.start('cat.pantalla', function () {
+    var it = cur();
+    if (!it) return null;
+    var photo = it.type !== 'video';
+    return { title: it.name || T(photo ? 'Foto' : 'Vídeo'), sub: items.length > 1 ? T('{0} de {1}', idx + 1, items.length) : '',
+             photo: photo, t: photo ? 0 : video.currentTime, d: photo ? 0 : video.duration,
+             paused: photo ? paused || items.length < 2 : video.paused, next: items.length > 1, prev: items.length > 1 };
+  }, function (c, v) {
+    var it = cur();
+    if (!it) return;
+    var d = video.duration || 1e9;
+    if (c === 'close') return window.close();
+    if (c === 'next') show(idx + 1);
+    else if (c === 'prev') show(idx - 1);
+    else if (it.type === 'video') {
+      if (c === 'toggle') { if (video.paused) video.play(); else video.pause(); }
+      else if (c === 'seek') video.currentTime = Math.max(0, Math.min(v, d - 1));
+      else if (c === 'skip') video.currentTime = Math.max(0, Math.min(video.currentTime + v, d - 1));
+      else return;
+    } else if (c === 'toggle') { paused = !paused; schedule(); }
+    else return;
     showBar();
   });
 

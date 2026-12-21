@@ -61,6 +61,22 @@
   .app i { width: 52px; height: 52px; border-radius: 12px; background: #2c313b center / 76% no-repeat; }
   .app span { font-size: 12px; color: #c8ccd4; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .app.on span { color: #fff; }
+  /* now playing in one of this project's apps (np.js) */
+  .np { background: #181b21; border-radius: 14px; padding: 12px 12px 2px; margin-bottom: 14px; }
+  .np .t1 { font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .np .t2 { font-size: 13px; color: #8b93a1; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .np input[type=range] { width: 100%; margin: 12px 0 0; accent-color: #c8102e; height: 28px; }
+  .np .times { display: flex; justify-content: space-between; font-size: 12px; color: #8b93a1; margin-bottom: 8px; }
+  .np .btns { display: flex; gap: 8px; margin: 10px 0; }
+  .np .btns button { flex: 1; font-size: 17px; }
+  .np select { font: inherit; font-size: 14px; color: #eef0f3; background: #1f232b; border: 0; border-radius: 12px; height: 44px; padding: 0 10px; min-width: 0; }
+  .volr { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 13px; color: #8b93a1; }
+  .volr input { flex: 1; accent-color: #c8102e; height: 28px; }
+  .volr.hidden { display: none; }
+  /* touchpad: drag moves the TV pointer, tap clicks, two fingers scroll */
+  .tpad { height: 220px; border-radius: 14px; background: #1f232b; touch-action: none; display: flex; align-items: center;
+    justify-content: center; text-align: center; color: #5d6472; font-size: 13px; padding: 20px; margin-bottom: 10px; }
+  .tpad.down { background: #262b35; }
   .langsel { margin: 26px 0 0; text-align: center; }
   .langsel select { font: inherit; font-size: 14px; color: #c8ccd4; background: #1f232b; border: 0; border-radius: 10px; padding: 8px 12px; }
 </style>
@@ -72,6 +88,18 @@
   <header><h1 data-t>📺 Comandament</h1><div id="st" data-t>connectant…</div>
     <button id="power" class="pw" aria-label="⏻">⏻</button></header>
 
+  <div id="np" class="np hidden">
+    <div class="t1" id="npT"></div><div class="t2" id="npS"></div>
+    <div id="npBar"><input type="range" id="npR" min="0" max="100" step="1" value="0" aria-label="⏱">
+      <div class="times"><span id="npA"></span><span id="npB"></span></div></div>
+    <div class="btns">
+      <button data-np="prev" aria-label="⏮">⏮</button><button data-np="skip" data-v="-30">−30 s</button>
+      <button data-np="toggle" id="npP">⏸</button><button data-np="skip" data-v="30">+30 s</button>
+      <button data-np="next" aria-label="⏭">⏭</button><button data-np="close" aria-label="✕">✕</button>
+    </div>
+    <div class="row r2" id="npSel"><select id="npSub" aria-label="CC"></select><select id="npAud" aria-label="🔈"></select></div>
+  </div>
+
   <div class="row r2">
     <a class="lnk" href="/envia" data-t>📤 Envia a la TV</a>
     <a class="lnk" href="/enviats" data-t>🗂 Enviats</a>
@@ -80,6 +108,7 @@
     <a class="lnk" href="/estadistiques" data-t>📊 Estadístiques</a>
     <a class="lnk" href="/estat" data-t>🩺 Estat de la TV</a>
   </div>
+  <div class="row"><a class="lnk" href="/veure" data-t>📺 Veure la TV al mòbil</a></div>
 
   <div class="row r3" style="margin-top:16px">
     <button data-k="MENU" class="small" data-t>⚙ Ajustos</button>
@@ -100,6 +129,7 @@
     <button data-k="VOLUMEDOWN">🔉 −</button>
     <button data-k="CHANNELDOWN" class="small" data-t>Canal −</button>
   </div>
+  <div class="volr hidden" id="volR"><span>🔈</span><input type="range" id="volI" min="0" max="100" step="1" aria-label="🔈"><span id="volN"></span></div>
 
   <div class="row r5" style="margin-top:10px">
     <button data-k="REWIND">⏪</button><button data-k="PLAY">▶</button><button data-k="PAUSE">⏸</button><button data-k="STOP">⏹</button><button data-k="FASTFORWARD">⏩</button>
@@ -108,6 +138,11 @@
     <button data-k="RED" class="c-red" aria-label="RED"></button><button data-k="GREEN" class="c-green" aria-label="GREEN"></button>
     <button data-k="YELLOW" class="c-yellow" aria-label="YELLOW"></button><button data-k="BLUE" class="c-blue" aria-label="BLUE"></button>
   </div>
+
+  <details id="tpD">
+    <summary data-t>🖱 Touchpad (punter de la TV)</summary>
+    <div class="tpad" id="tpad" data-t>Arrossega per moure el punter · toca per fer clic · dos dits per desplaçar</div>
+  </details>
 
   <details id="more">
     <summary data-t>Números i més tecles</summary>
@@ -181,6 +216,14 @@
   <div class="sub hidden" id="wakeSt" data-th>Posa a la pantalla d'inici del mòbil la <a id="wakeA" href="#">pàgina «Encén la TV»</a>:
     si la TV és encesa mostra aquest comandament, i si és apagada, el botó per encendre-la.</div>
 
+  <div class="sub" data-t>Sortida de so</div>
+  <div class="row r4">
+    <button data-sound="tv_speaker" class="small" data-t>📺 TV</button>
+    <button data-sound="external_speaker" class="small">HDMI ARC</button>
+    <button data-sound="bt_soundbar" class="small">Bluetooth</button>
+    <button data-sound="headphone" class="small" data-t>🎧 Auriculars</button>
+  </div>
+
   <div class="sub" data-t>Estalvi d'energia (baixa la llum de fons)</div>
   <div class="row r4">
     <button data-energy="off" class="small" data-t>No</button>
@@ -225,6 +268,10 @@
       status(s.app ? s.app.replace(/^com\.webos\.app\./, '') : T('connectat'));
       document.getElementById('vol').textContent = s.muted ? T('🔇 silenci') : '🔈 ' + s.volume;
       mark('data-energy', s.energy);
+      mark('data-sound', s.sound);
+      volR.classList.toggle('hidden', !s.volCtl);
+      if (s.volCtl && !volDrag) { volI.value = s.volume; volN.textContent = s.volume; }
+      showNow(s.now);
       mark('data-sleep', s.sleep);
       mark('data-app', curApp = s.app);
       var on = s.sleep && s.sleep !== 'off';
@@ -366,6 +413,125 @@
     tap(b, function () { sendMsg(T(b.getAttribute('data-msg')), 'alert'); });
   });
 
+  document.querySelectorAll('[data-sound]').forEach(function (b) {
+    tap(b, function () { api('sound?v=' + b.getAttribute('data-sound')).then(function () { setTimeout(refresh, 800); }); });
+  });
+
+  // volume slider, only when the TV itself sets the volume (not through an HDMI ARC sound bar)
+  var volR = document.getElementById('volR'), volI = document.getElementById('volI'), volN = document.getElementById('volN'), volDrag = false;
+  volI.addEventListener('pointerdown', function () { volDrag = true; });
+  volI.addEventListener('input', function () { volDrag = true; volN.textContent = volI.value; });
+  volI.addEventListener('change', function () {
+    volDrag = false;
+    api('volume?v=' + volI.value).then(function () { setTimeout(refresh, 300); });
+  });
+
+  // Now playing: 3Cat Lite, SX3 Lite, Jellyfin Lite and Pantalla report what they play (np.js)
+  var np = { el: document.getElementById('np'), cur: null, drag: false };
+  var npR = document.getElementById('npR'), npSub = document.getElementById('npSub'), npAud = document.getElementById('npAud');
+  function fmtT(s) {
+    s = Math.max(0, Math.floor(s || 0));
+    var h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
+    return (h ? h + ':' + (m < 10 ? '0' : '') + m : m) + ':' + (s % 60 < 10 ? '0' : '') + s % 60;
+  }
+  // a <select> with the given names (and "off" first, as -1), rebuilt only when the list changes
+  function fillSel(sel, items, i, offText) {
+    var opts = (offText ? [offText] : []).concat(items), key = opts.join('|');
+    if (sel.getAttribute('data-k') !== key) {
+      sel.innerHTML = '';
+      opts.forEach(function (t, n) {
+        var o = document.createElement('option');
+        o.value = offText ? n - 1 : n; o.textContent = t; sel.appendChild(o);
+      });
+      sel.setAttribute('data-k', key);
+    }
+    sel.value = String(i);
+    sel.classList.toggle('hidden', !items.length);
+  }
+  function showNow(n) {
+    np.cur = n;
+    np.el.classList.toggle('hidden', !n);
+    if (!n) return;
+    document.getElementById('npT').textContent = n.title || '';
+    document.getElementById('npS').textContent = n.sub || '';
+    var seekable = !n.live && !n.photo && n.d > 0;
+    document.getElementById('npBar').classList.toggle('hidden', !seekable);
+    if (seekable && !np.drag) {
+      npR.max = Math.floor(n.d); npR.value = Math.floor(n.t);
+      document.getElementById('npA').textContent = fmtT(n.t);
+      document.getElementById('npB').textContent = fmtT(n.d);
+    }
+    document.getElementById('npP').textContent = n.paused ? '▶' : '⏸';
+    np.el.querySelectorAll('[data-np]').forEach(function (b) {
+      var c = b.getAttribute('data-np');
+      b.classList.toggle('hidden', c === 'skip' ? !seekable : c === 'next' ? !n.next : c === 'prev' ? !n.prev : false);
+    });
+    var subs = n.subs || [], auds = (n.auds || []).length > 1 ? n.auds : [];
+    fillSel(npSub, subs, n.si, T('Sense subtítols'));
+    fillSel(npAud, auds, n.ai);
+    document.getElementById('npSel').classList.toggle('hidden', !subs.length && !auds.length);
+  }
+  function npCmd(c, v) {
+    return api('media?c=' + c + (v != null ? '&v=' + v : '')).then(function () { setTimeout(refresh, 600); });
+  }
+  np.el.querySelectorAll('[data-np]').forEach(function (b) {
+    tap(b, function () { npCmd(b.getAttribute('data-np'), b.getAttribute('data-v')); });
+  });
+  npR.addEventListener('pointerdown', function () { np.drag = true; });
+  npR.addEventListener('input', function () { np.drag = true; document.getElementById('npA').textContent = fmtT(+npR.value); });
+  npR.addEventListener('change', function () { np.drag = false; npCmd('seek', npR.value); });
+  npSub.addEventListener('change', function () { npCmd('sub', npSub.value); });
+  npAud.addEventListener('change', function () { npCmd('audio', npAud.value); });
+
+  // Touchpad: moves are added up and sent one request at a time, so they never pile up on a slow
+  // network; a short tap without moving is a click; two fingers scroll (the wheel).
+  (function () {
+    var pad = document.getElementById('tpad'), pts = {}, n = 0, acc = { dx: 0, dy: 0, sy: 0 }, busy = false;
+    var start = 0, moved = 0, scrolled = false, GAIN = 1.8;
+    function flush() {
+      if (busy) return;
+      var q = null, x = Math.round(acc.dx), y = Math.round(acc.dy), w = Math.round(acc.sy);
+      if (w) { q = 'sx=0&sy=' + w; acc.sy -= w; }
+      else if (x || y) { q = 'dx=' + x + '&dy=' + y; acc.dx -= x; acc.dy -= y; }
+      if (!q) return;
+      busy = true;
+      fetch('/api/pointer?' + q, { method: 'POST' }).catch(function () {}).then(function () { busy = false; flush(); });
+    }
+    function click() {
+      if (navigator.vibrate) navigator.vibrate(15);
+      fetch('/api/pointer?click=1', { method: 'POST' }).catch(function () {});
+    }
+    pad.addEventListener('pointerdown', function (e) {
+      pad.setPointerCapture(e.pointerId);
+      pts[e.pointerId] = { x: e.clientX, y: e.clientY }; n++;
+      if (n === 1) { start = Date.now(); moved = 0; scrolled = false; }
+      else scrolled = true;
+      pad.classList.add('down');
+    });
+    pad.addEventListener('pointermove', function (e) {
+      var p = pts[e.pointerId]; if (!p) return;
+      var dx = e.clientX - p.x, dy = e.clientY - p.y;
+      p.x = e.clientX; p.y = e.clientY;
+      moved += Math.abs(dx) + Math.abs(dy);
+      if (n > 1) acc.sy += dy / (12 * n);       // every finger reports the same scroll: share it out
+      else if (!scrolled) { acc.dx += dx * GAIN; acc.dy += dy * GAIN; }
+      flush();
+    });
+    function up(e) {
+      if (!pts[e.pointerId]) return;
+      delete pts[e.pointerId]; n--;
+      if (n) return;
+      pad.classList.remove('down');
+      if (!scrolled && moved < 10 && Date.now() - start < 300) click();
+    }
+    pad.addEventListener('pointerup', up);
+    pad.addEventListener('pointercancel', up);
+    pad.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    var d = document.getElementById('tpD');
+    try { d.open = localStorage.getItem('tp') === '1'; } catch (e) { /* no storage */ }
+    d.addEventListener('toggle', function () { try { localStorage.setItem('tp', d.open ? '1' : '0'); } catch (e) { /* no storage */ } });
+  })();
+
   tap(document.getElementById('scrOff'), function () { api('screen?on=0'); });
   tap(document.getElementById('scrOn'), function () { api('screen?on=1'); });
   document.querySelectorAll('[data-energy]').forEach(function (b) {
@@ -402,7 +568,9 @@
     if (window.caches) caches.open('wake').then(function (c) { c.put('/wake-url', new Response(j.url)); });
   }).catch(function () {});
 
-  refresh(); setInterval(refresh, 5000);
+  // every 5 s, or every second while one of our players is playing (the "now playing" card)
+  var ticks = 0;
+  refresh(); setInterval(function () { if (!document.hidden && (np.cur || ++ticks % 5 === 0)) refresh(); }, 1000);
   // lets Android install the page and list it in the Share menu (see /envia)
   if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('/sw.js').catch(function () {});
 </script>

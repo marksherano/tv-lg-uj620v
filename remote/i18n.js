@@ -254,7 +254,24 @@ var T_ES = {
   "Els enllaços no es poden posar en un passi: obre-los d'un en un.": "Los enlaces no se pueden poner en un pase: ábrelos de uno en uno.",
   "Esborrat ✓": "Borrado ✓",
   "Esborrar {0} elements de la TV?": "¿Borrar {0} elementos de la TV?",
-  "Esborrar TOTES les fotos, vídeos i enllaços enviats ({0})?": "¿Borrar TODAS las fotos, vídeos y enlaces enviados ({0})?"
+  "Esborrar TOTES les fotos, vídeos i enllaços enviats ({0})?": "¿Borrar TODAS las fotos, vídeos y enlaces enviados ({0})?",
+  "Sense subtítols": "Sin subtítulos",
+  "🖱 Touchpad (punter de la TV)": "🖱 Touchpad (puntero de la TV)",
+  "Arrossega per moure el punter · toca per fer clic · dos dits per desplaçar": "Arrastra para mover el puntero · toca para hacer clic · dos dedos para desplazar",
+  "Sortida de so": "Salida de sonido",
+  "📺 TV": "📺 TV",
+  "🎧 Auriculars": "🎧 Auriculares",
+  "📺 Veure la TV al mòbil": "📺 Ver la TV en el móvil",
+  "Veure la TV": "Ver la TV",
+  "⏸ Atura": "⏸ Detener",
+  "▶ Continua": "▶ Continuar",
+  "Aturat": "Detenido",
+  "Normal": "Normal",
+  "Alta": "Alta",
+  "Màxima": "Máxima",
+  "{0} imatges/s": "{0} imágenes/s",
+  "No es pot veure la pantalla de la TV (és apagada?)": "No se puede ver la pantalla de la TV (¿está apagada?)",
+  "Sense so i a unes quantes imatges per segon. Netflix i altres apps protegides poden sortir en negre. Gira el mòbil per veure-ho més gran.": "Sin sonido y a unas pocas imágenes por segundo. Netflix y otras apps protegidas pueden salir en negro. Gira el móvil para verlo más grande."
 };
 
 var T_EN = {
@@ -462,5 +479,22 @@ var T_EN = {
   "Els enllaços no es poden posar en un passi: obre-los d'un en un.": "Links can't go in a slideshow: open them one by one.",
   "Esborrat ✓": "Deleted ✓",
   "Esborrar {0} elements de la TV?": "Delete {0} items from the TV?",
-  "Esborrar TOTES les fotos, vídeos i enllaços enviats ({0})?": "Delete ALL the photos, videos and links sent ({0})?"
+  "Esborrar TOTES les fotos, vídeos i enllaços enviats ({0})?": "Delete ALL the photos, videos and links sent ({0})?",
+  "Sense subtítols": "No subtitles",
+  "🖱 Touchpad (punter de la TV)": "🖱 Touchpad (TV pointer)",
+  "Arrossega per moure el punter · toca per fer clic · dos dits per desplaçar": "Drag to move the pointer · tap to click · two fingers to scroll",
+  "Sortida de so": "Sound output",
+  "📺 TV": "📺 TV",
+  "🎧 Auriculars": "🎧 Headphones",
+  "📺 Veure la TV al mòbil": "📺 Watch the TV on the phone",
+  "Veure la TV": "Watch the TV",
+  "⏸ Atura": "⏸ Stop",
+  "▶ Continua": "▶ Resume",
+  "Aturat": "Stopped",
+  "Normal": "Normal",
+  "Alta": "High",
+  "Màxima": "Highest",
+  "{0} imatges/s": "{0} frames/s",
+  "No es pot veure la pantalla de la TV (és apagada?)": "Can't see the TV screen (is it off?)",
+  "Sense so i a unes quantes imatges per segon. Netflix i altres apps protegides poden sortir en negre. Gira el mòbil per veure-ho més gran.": "No sound, a few frames a second. Netflix and other protected apps may show up black. Turn the phone sideways to see it bigger."
 };

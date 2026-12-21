@@ -863,13 +863,20 @@
     setTimeout(function () { var v = view(); if (v && v.reload && !playing) v.reload(); }, 800);
   }
 
+  function audioPos(p) {
+    var i = 0;
+    p.audios.forEach(function (s, k) { if (s.Index === p.audio) i = k; });
+    return i;
+  }
   function cycleAudio() {
     var p = playing;
     if (!p || !p.audios) return;
     if (p.audios.length < 2) return toast(T("Només hi ha una pista d'àudio"));
-    var i = 0;
-    p.audios.forEach(function (s, k) { if (s.Index === p.audio) i = k; });
-    var next = p.audios[(i + 1) % p.audios.length];
+    setAudio((audioPos(p) + 1) % p.audios.length);
+  }
+  function setAudio(k) {
+    var p = playing, next = p && p.audios && p.audios[k];
+    if (!next || next.Index === p.audio) return;
     toast(T('Àudio: {0}', label(next)));
     var at = video.currentTime || p.start;
     stopSession(p, at);
@@ -935,6 +942,35 @@
     selectSub(k + 1 < p.subTracks.length ? p.subTracks[k + 1].Index : -1, true);
     report('/Sessions/Playing/Progress');
   }
+
+  /* ---------- phone control: the web remote shows and drives the player (np.js) ---------- */
+  NP.start('cat.jellyfin.lite', function () {
+    var p = playing;
+    if (!p) return null;
+    var it = p.it, subs = p.subTracks || [], si = -1;
+    subs.forEach(function (s, k) { if (s.Index === p.sub) si = k; });
+    return { title: it.Type === 'Episode' ? it.SeriesName + ' · ' + epCode(it) : it.Name,
+             sub: it.Type === 'Episode' ? it.Name : String(it.ProductionYear || ''),
+             t: video.currentTime || p.start, d: p.duration || video.duration, paused: video.paused,
+             subs: subs.map(label), si: si, auds: (p.audios || []).map(label), ai: p.audios ? audioPos(p) : 0,
+             next: !!p.next };
+  }, function (c, v) {
+    var p = playing;
+    if (!p) return;
+    var d = p.duration || video.duration || 1e9;
+    if (c === 'toggle') { if (video.paused) video.play(); else video.pause(); }
+    else if (c === 'seek') video.currentTime = Math.max(0, Math.min(v, d - 2));
+    else if (c === 'skip') video.currentTime = Math.max(0, Math.min(video.currentTime + v, d - 2));
+    else if (c === 'sub' && p.subTracks) {
+      selectSub(p.subTracks[v] ? p.subTracks[v].Index : -1, true);
+      report('/Sessions/Playing/Progress');
+    }
+    else if (c === 'audio') return setAudio(v);
+    else if (c === 'next') return playNext();
+    else if (c === 'close') return closePlayer();
+    else return;
+    showOsd();
+  });
 
   /* ---------- keys ---------- */
   var lastKey = 0, lastTime = 0, rep = 0;

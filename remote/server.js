@@ -1,10 +1,11 @@
 /* Web remote for the LG TV. Runs on the TV itself (node 0.12, ES5) as root.
-   GET /            -> remote page (also /envia, /enviats, /estadistiques and /estat)
+   GET /            -> remote page (also /envia, /enviats, /estadistiques, /estat and /veure)
    GET /api/...     -> JSON reads; anything that acts on the TV is POST /api/... and only accepted from
                        this server's own pages (see apiGuard). Every action is whitelisted and run with
                        execFile (no shell).
    Uploads/sharing live in share.js, usage statistics in stats.js, the phone keyboard in kbd.js,
-   the TV health page in status.js. */
+   the TV health page in status.js, the touchpad in pointer.js, the players' now-playing link in now.js,
+   the screen view (/veure) in shot.js. */
 var http = require('http');
 var fs = require('fs');
 var path = require('path');
@@ -12,7 +13,7 @@ var execFile = require('child_process').execFile;
 
 var PORT = 8080;
 var PAGES = { '/': 'index.html', '/index.html': 'index.html', '/envia': 'envia.html', '/estadistiques': 'stats.html',
-  '/estat': 'estat.html', '/enviats': 'enviats.html' };
+  '/estat': 'estat.html', '/enviats': 'enviats.html', '/veure': 'veure.html' };
 // static files besides the page (icons for the browser tab / phone home screen)
 var STATIC = {
   '/icon-32.png': 'image/png', '/icon-180.png': 'image/png', '/icon-192.png': 'image/png',
@@ -45,7 +46,7 @@ function send(res, code, obj) {
 
 // Read-only endpoints; every other /api/ path changes something and must be a POST.
 var READS = { '/api/share/list': 1, '/api/stats': 1, '/api/status': 1, '/api/kb': 1, '/api/state': 1,
-  '/api/wakeurl': 1, '/api/apps': 1, '/api/appicon': 1 };
+  '/api/wakeurl': 1, '/api/apps': 1, '/api/appicon': 1, '/api/shot': 1 };
 
 // Any web page open on a phone or PC of the LAN could otherwise press keys or turn the TV off
 // (a plain <img src="http://tv:8080/api/key?k=POWER"> or a hidden form). Browsers send Origin on
@@ -77,11 +78,16 @@ var share = require('./share.js')(luna, send);
 var stats = require('./stats.js')(luna, send);
 var kbd = require('./kbd.js')(luna, send);
 var status = require('./status.js')(luna, send);
+var pointer = require('./pointer.js')(luna, send);
+var now = require('./now.js')(luna, send);
+var shot = require('./shot.js')(luna, send);
 
 // Energy saving (picture) and sleep timer (time) are the firmware's own settings, the same
 // ones the TV menu writes; tvpowerd turns the TV off when the sleep timer runs out.
 var ENERGY = ['off', 'min', 'med', 'max'];
 var SLEEP = ['off', '10', '20', '30', '60', '90', '120', '180', '240'];
+// Sound outputs offered on the page (settings sound/soundOutput): TV speakers, HDMI ARC, Bluetooth, headphones
+var SOUND = ['tv_speaker', 'external_speaker', 'bt_soundbar', 'headphone'];
 var sleepSet = null; // { v: '30', at: ms } when the timer was set from here, to show what is left
 // Any other time (minutes or a clock time) uses our own timer, which presses POWER when it ends.
 var custom = null;   // { end: ms, warn: timeout, off: timeout }
@@ -151,21 +157,27 @@ function state(cb) {
   var out = {};
   luna('luna://com.webos.applicationManager/getForegroundAppInfo', {}, function (a) {
     out.app = a.appId || '';
+    out.now = now.get(out.app);
     luna('luna://com.webos.audio/getVolume', {}, function (v) {
       out.volume = v.volume; out.muted = v.muted;
-      getSetting('picture', 'energySaving', function (e) {
-        out.energy = e;
-        getSetting('time', 'sleepTimer', function (t) {
-          out.sleep = t;
-          // remaining minutes, only if the timer still is the one set from here
-          var end = custom ? custom.end
-            : t && t !== 'off' && sleepSet && sleepSet.v === t ? sleepSet.at + t * 60000 : 0;
-          if (custom) out.sleep = 'custom';
-          if (end) {
-            out.sleepLeft = Math.max(0, Math.ceil((end - Date.now()) / 60000));
-            out.sleepAt = hhmm(end);
-          }
-          cb(out);
+      // through HDMI ARC the sound bar keeps its own volume and the TV reports 0: no slider then
+      out.volCtl = typeof v.volume === 'number' && !/_arc/.test(v.scenario || '');
+      getSetting('sound', 'soundOutput', function (so) {
+        out.sound = so;
+        getSetting('picture', 'energySaving', function (e) {
+          out.energy = e;
+          getSetting('time', 'sleepTimer', function (t) {
+            out.sleep = t;
+            // remaining minutes, only if the timer still is the one set from here
+            var end = custom ? custom.end
+              : t && t !== 'off' && sleepSet && sleepSet.v === t ? sleepSet.at + t * 60000 : 0;
+            if (custom) out.sleep = 'custom';
+            if (end) {
+              out.sleepLeft = Math.max(0, Math.ceil((end - Date.now()) / 60000));
+              out.sleepAt = hhmm(end);
+            }
+            cb(out);
+          });
         });
       });
     });
@@ -243,6 +255,8 @@ http.createServer(function (req, res) {
   }
 
   if (p.indexOf('/share/') === 0) return share.serve(req, res, p.slice(7));
+  // reports from this project's TV apps (file:// pages): checked by address inside, not by Origin
+  if (p === '/api/now') return now.report(req, res);
   if (p.indexOf('/api/') === 0 && !apiGuard(req, res, p)) return;
   if (p === '/api/upload') return share.upload(req, res, q);
   if (p === '/api/compartir') return share.compartir(req, res, q);
@@ -268,6 +282,20 @@ http.createServer(function (req, res) {
   }
 
   if (p === '/api/text') return kbd.text(q, res);
+  if (p === '/api/pointer') return pointer.api(q, res);
+  if (p === '/api/media') return now.media(q, res);
+
+  if (p === '/api/volume') {
+    var vol = +q.v;
+    if (!/^\d{1,3}$/.test(String(q.v)) || vol > 100) return send(res, 400, { error: T('valor invàlid') });
+    return luna('luna://com.webos.audio/setVolume', { volume: vol }, function (r) { send(res, 200, r); });
+  }
+
+  if (p === '/api/sound') {
+    var so = String(q.v || '');
+    if (SOUND.indexOf(so) < 0) return send(res, 400, { error: T('valor invàlid') });
+    return setSetting('sound', 'soundOutput', so, function (r) { send(res, 200, r); });
+  }
   if (p === '/api/kb') return kbd.poll(q, res);
 
   if (p === '/api/screen') {
@@ -334,6 +362,7 @@ http.createServer(function (req, res) {
     });
   }
   if (p === '/api/appicon') return appIcon(q, res);
+  if (p === '/api/shot') return shot.api(q, res);
 
   send(res, 404, { error: 'not found' });
 }).on('error', function (e) {

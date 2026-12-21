@@ -186,6 +186,8 @@
         '<div class="ea">' + (it.now ? T('● ARA · OK directe') : (it.prog ? T('OK capítols') : '')) + '</div></div>';
     }
     if (it.kind === 'letter') return '<div class="letter">' + esc(it.title) + '</div>';
+    if (it.kind === 'jump') return '<div class="chip">' + esc(it.title) + '</div>';
+    if (it.kind === 'order') return '<div class="chip">' + T(it.desc ? 'Ordre: del més nou al més antic' : 'Ordre: del més antic al més nou') + '</div>';
     if (it.kind === 'fav') {
       var on = isFav(it.id);
       return '<div class="chip fav' + (on ? ' on' : '') + '"><span>' + (on ? '★' : '☆') + '</span> ' + T(on ? 'A les meves sèries' : 'Afegeix a les meves sèries') + '</div>';
@@ -362,10 +364,143 @@
     setRoot(l.v); l.load();
   }
 
-  function openProgram(it) {
-    var l = videoList(it.title, '&programatv_id=' + it.id, [{ kind: 'fav', id: it.id, title: it.title, img: it.img }]);
-    pushView(l.v); area = 'grid'; l.load();
+  /* ---------- a program's episodes, in order ----------
+     The API's own order is no good for watching a series: by publication date, old episodes that were
+     republished come first and seasons get mixed; capitol is missing in many. Programs with up to EP_MAX
+     videos are loaded whole and sorted here: by season and episode ("TnxCm" in the title, else the
+     temporades / capitol_temporada / capitol fields) and grouped by season when most videos have a season,
+     otherwise by air date and grouped by year. Bigger programs (daily shows) are paged by air date and
+     grouped by year. The order can be flipped; the choice is kept per program (localStorage 'ordre'). */
+  var EP_PAGE = 300, EP_MAX = 1000, episodes = {};   // program id -> { t, seasons, list: [card...] oldest first }
+
+  function epCard(v, i) {
+    var c = videoCard(v), m = /^T(\d+)\s*x\s*C(\d+)/i.exec(v.titol || '');
+    var t = v.temporades && v.temporades[0], tm = t && /\d+/.exec(t.desc || '');
+    c.season = m ? +m[1] : tm ? +tm[0] : null;
+    c.ep = m ? +m[2] : v.capitol_temporada > 0 ? v.capitol_temporada : v.capitol > 0 ? v.capitol : null;
+    c.date = parseDate(v.data_emissio || v.data_publicacio); c.i = i;
+    return c;
   }
+  function sortEpisodes(list) {   // true when grouped by season
+    var n = 0;
+    list.forEach(function (c) { if (c.season != null) n++; });
+    var seasons = n > 0 && n * 2 >= list.length;
+    list.sort(seasons ? function (a, b) {
+      if (a.season !== b.season) return a.season == null ? 1 : b.season == null ? -1 : a.season - b.season;
+      if ((a.ep == null) !== (b.ep == null)) return a.ep == null ? 1 : -1;
+      return (a.ep - b.ep) || (a.date - b.date) || (a.i - b.i);
+    } : function (a, b) { return (a.date - b.date) || (a.i - b.i); });
+    return seasons;
+  }
+  // cb(err, { seasons, list }) or, for big programs, cb(null, { big: true, items: first page newest first, pages })
+  function loadEpisodes(id, cb) {
+    var e = episodes[id];
+    if (e && Date.now() - e.t < 600000) return cb(null, e);
+    var url = API + 'videos?_format=json&version=2.0&tipus_contingut=PPD&ordre=-data_emissio&programatv_id=' + id + '&items_pagina=';
+    function got(items) {
+      var list = [], seen = {};
+      items.forEach(function (v) { if (!seen[v.id]) { seen[v.id] = 1; list.push(epCard(v, list.length)); } });
+      if (Object.keys(episodes).length > 5) episodes = {};
+      e = episodes[id] = { t: Date.now(), list: list, seasons: sortEpisodes(list) };
+      cb(null, e);
+    }
+    getJSON(url + EP_PAGE, function (err, d) {
+      if (err || !d.resposta) return cb(err || '?');
+      var r = d.resposta, items = (r.items && r.items.item) || [], pg = r.paginacio || {}, total = pg.total_items || 0;
+      if (total <= EP_PAGE) return got(items);
+      if (total > EP_MAX) return cb(null, { big: true, items: items, pages: pg.total_pagines || 1 });
+      getJSON(url + EP_MAX, function (err, d) {
+        if (err || !d.resposta) return cb(err || '?');
+        got((d.resposta.items && d.resposta.items.item) || []);
+      });
+    });
+  }
+
+  function epGroup(c, seasons) {
+    if (seasons) return c.season != null ? T('Temporada {0}', c.season) : T('Altres vídeos');
+    return c.date ? String(new Date(c.date).getFullYear()) : T('Altres vídeos');
+  }
+  function openProgram(it) {
+    var v = { title: it.title, prog: it.id, rows: [[{ kind: 'fav', id: it.id, title: it.title, img: it.img }]] };
+    pushView(v); area = 'grid';
+    msg(T('Carregant…'));
+    loadEpisodes(it.id, function (err, e) {
+      if (view() !== v) return;
+      if (err) { msg(T('Error de connexió ({0})', err)); return; }
+      msg(e.big || e.list.length ? '' : T('No hi ha vídeos disponibles'));
+      v.ep = e;
+      v.order = load('ordre', {})[it.id] || (e.seasons ? 'asc' : 'desc');
+      showEpisodes(v, false);
+    });
+  }
+  function flipOrder(v) {
+    if (!v.ep) return;
+    v.order = v.order === 'desc' ? 'asc' : 'desc';
+    var o = load('ordre', {}); o[v.prog] = v.order; save('ordre', o);
+    showEpisodes(v, true);
+  }
+  // rows: ☆ and order buttons, a bar to jump to each season / year, then each group under its heading
+  function showEpisodes(v, keepFocus) {
+    var e = v.ep, desc = v.order === 'desc', gen = v.gen = (v.gen || 0) + 1;
+    v.rows = [[v.rows[0][0], { kind: 'order', desc: desc }]];
+    v.more = null;
+    if (e.big) return pagedEpisodes(v, gen, keepFocus);
+    var list = desc ? e.list.slice().reverse() : e.list, groups = [], byName = {};
+    list.forEach(function (c) {
+      var g = epGroup(c, e.seasons);
+      if (!byName[g]) { byName[g] = { name: g, items: [] }; groups.push(byName[g]); }
+      byName[g].items.push(c);
+    });
+    // the unnumbered extras stay at the end in both orders
+    if (desc && e.seasons && groups.length > 1 && groups[0].name === T('Altres vídeos')) groups.push(groups.shift());
+    var bar = [];
+    if (groups.length > 1) v.rows.push(bar);
+    groups.forEach(function (g) {
+      var ch = chunk(g.items);
+      ch[0].header = g.name;
+      if (groups.length > 1) bar.push({ kind: 'jump', title: g.name, target: v.rows.length });
+      v.rows = v.rows.concat(ch);
+    });
+    if (keepFocus || !groups.length) v.focus = { r: 0, c: keepFocus ? 1 : 0 };
+    else v.focus = { r: groups.length > 1 ? 2 : 1, c: 0 };
+    renderGrid();
+  }
+  function pagedEpisodes(v, gen, keepFocus) {
+    var page = 0, last = null, desc = v.order === 'desc';
+    v.focus = { r: 0, c: keepFocus ? 1 : 0 };
+    renderGrid();
+    function add(items) {
+      items.forEach(function (raw) {
+        var c = videoCard(raw), d = parseDate(raw.data_emissio || raw.data_publicacio);
+        var g = d ? String(new Date(d).getFullYear()) : T('Altres vídeos'), row = v.rows[v.rows.length - 1];
+        if (g !== last || row[0].kind !== 'video' || row.length >= COLS) {
+          row = []; if (g !== last) row.header = g;
+          v.rows.push(row); last = g;
+        }
+        row.push(c);
+      });
+    }
+    function more() {
+      page++;
+      function done(items, pages) {
+        add(items);
+        var f = v.focus;
+        if (page === 1 && !keepFocus && v.rows.length > 1) f = { r: 1, c: 0 };
+        renderGrid(); v.focus = f; updateFocus();
+        v.more = page < pages ? more : null;
+      }
+      if (page === 1 && desc) return done(v.ep.items, v.ep.pages);
+      getJSON(API + 'videos?_format=json&version=2.0&tipus_contingut=PPD&items_pagina=' + EP_PAGE + '&ordre=' +
+              (desc ? '-' : '') + 'data_emissio&programatv_id=' + v.prog + '&pagina=' + page, function (err, d) {
+        if (view() !== v || v.gen !== gen) return;
+        if (err || !d.resposta) { msg(T('Error de connexió ({0})', err || '?')); return; }
+        var r = d.resposta;
+        done((r.items && r.items.item) || [], (r.paginacio || {}).total_pagines || 1);
+      });
+    }
+    more();
+  }
+
 
   function showShows(g) {
     var v = { title: T(g === 'petits' ? 'Sèries per als més petits' : 'Sèries per als més grans'), rows: [] };
@@ -510,9 +645,22 @@
   }
   video.addEventListener('ended', onEnded);
 
-  /* ---------- next episode: the one of the same program aired right after this one ---------- */
+  /* ---------- next episode: the one after this one in the program's order (see loadEpisodes),
+     for big programs the one aired right after it ---------- */
   var upnext = null;   // { left: seconds, timer } while the countdown box is up
   function findNext(p, progId) {
+    loadEpisodes(progId, function (err, e) {
+      if (playing !== p || err) return;
+      if (e.big) return findNextAired(p, progId);
+      for (var i = 0; i < e.list.length - 1; i++) {
+        if (String(e.list[i].id) !== String(p.id)) continue;
+        var n = e.list[i + 1];
+        if (!e.seasons || n.season != null) p.next = n;   // not from the last season into the unnumbered extras
+        return;
+      }
+    });
+  }
+  function findNextAired(p, progId) {
     var page = 0, prev = null;
     function look() {
       page++;
@@ -690,6 +838,24 @@
     });
   }
 
+  /* ---------- phone control: the web remote shows and drives the player (np.js) ---------- */
+  NP.start('cat.sx3.lite', function () {
+    if (!playing) return null;
+    return { title: playing.title, sub: playing.sub, live: !!playing.live, t: video.currentTime, d: video.duration,
+             paused: video.paused, subs: subTracks.map(function (s) { return s.text; }), si: subIdx, next: !!playing.next };
+  }, function (c, v) {
+    if (!playing) return;
+    var d = video.duration || 1e9;
+    if (c === 'toggle') { if (video.paused) video.play(); else video.pause(); }
+    else if (c === 'seek' && !playing.live) video.currentTime = Math.max(0, Math.min(v, d - 2));
+    else if (c === 'skip' && !playing.live) video.currentTime = Math.max(0, Math.min(video.currentTime + v, d - 2));
+    else if (c === 'sub') selectSub(v >= 0 && v < subTracks.length ? v : -1, true);
+    else if (c === 'next') return playNext();
+    else if (c === 'close') return closePlayer();
+    else return;
+    showOsd();
+  });
+
   /* ---------- keys ---------- */
   var lastKey = 0, lastTime = 0, rep = 0;
 
@@ -720,6 +886,8 @@
     return true;
   }
 
+  // rows of buttons (A-Z, guide chips, star/order, seasons): moving down from them starts at the left
+  function isBar(row) { var k = row[0].kind; return k === 'letter' || k === 'chip' || k === 'fav' || k === 'jump'; }
   function gridKey(k) {
     var v = view(), f = v.focus, row = v.rows[f.r];
     switch (k) {
@@ -728,14 +896,15 @@
       case 38:
         if (f.r === 0) { area = tab === SEARCH ? 'search' : 'tabs'; break; }
         f.r--; f.c = Math.min(f.c, v.rows[f.r].length - 1);
-        if (v.rows[f.r][0].kind === 'letter' || v.rows[f.r][0].kind === 'chip' || v.rows[f.r][0].kind === 'fav') f.c = row[0].kind === 'chip' ? Math.min(f.c, v.rows[f.r].length - 1) : 0;
+        if (isBar(v.rows[f.r])) f.c = row[0].kind === 'chip' ? Math.min(f.c, v.rows[f.r].length - 1) : 0;
         break;
       case 40:
-        if (f.r < v.rows.length - 1) { var wasLetter = row[0].kind === 'letter' || row[0].kind === 'chip' || row[0].kind === 'fav'; f.r++; f.c = wasLetter ? 0 : Math.min(f.c, v.rows[f.r].length - 1); }
+        if (f.r < v.rows.length - 1) { var wasLetter = isBar(row); f.r++; f.c = wasLetter ? 0 : Math.min(f.c, v.rows[f.r].length - 1); }
         break;
       case 13:
         var it = focusedItem(); if (!it) return true;
-        if (it.kind === 'letter') { f.r = it.target; f.c = 0; }
+        if (it.kind === 'letter' || it.kind === 'jump') { f.r = it.target; f.c = 0; }
+        else if (it.kind === 'order') return flipOrder(v), true;
         else if (it.kind === 'live') return playLive(it), true;
         else if (it.kind === 'video') return playVideo(it), true;
         else if (it.kind === 'prog') return openProgram(it), true;
