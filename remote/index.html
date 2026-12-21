@@ -12,11 +12,28 @@
 <link rel="manifest" href="/manifest.json">
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  /* one screen, no page scroll: header on top, the selected tab in the middle, the tab bar at the bottom */
   body { margin: 0; background: #111318; color: #eef0f3; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-  /* extra room at the bottom: on the iPhone the "go home" swipe starts there */
-  main { max-width: 420px; margin: 0 auto; padding: 14px 16px calc(60px + env(safe-area-inset-bottom, 0px)); }
-  header { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+    display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; }
+  main { flex: 1; min-height: 0; display: flex; flex-direction: column; width: 100%; max-width: 420px; margin: 0 auto; padding: 12px 16px 0; }
+  header { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex: none; }
+  /* a tab scrolls by itself only if the phone is really short */
+  .tab { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; display: none; flex-direction: column; padding-bottom: 12px; }
+  .tab.sel { display: flex; }
+  .tab > * { flex: none; }
+  .tab h2 { margin: 10px 0 6px; }
+  .tab h2:first-child { margin-top: 2px; }
+  /* tab bar; the iPhone "go home" swipe starts here, but buttons only act on a still release (tap) */
+  nav.tabs { flex: none; display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; background: #181b21; border-top: 1px solid #23272f;
+    padding: 6px max(8px, calc((100% - 420px) / 2)) calc(6px + env(safe-area-inset-bottom, 0px)); }
+  nav.tabs button { position: relative; height: 54px; background: none; color: #8b93a1; font-size: 11px; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 3px; min-width: 0; }
+  nav.tabs button b { font-size: 20px; font-weight: normal; line-height: 1; }
+  nav.tabs button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  nav.tabs button.sel { color: #fff; background: #1f232b; }
+  nav.tabs button.live::after { content: ""; position: absolute; top: 7px; right: calc(50% - 18px); width: 8px; height: 8px; border-radius: 50%; background: #c8102e; }
   h1 { font-size: 20px; margin: 0; }
   #st { flex: 1; font-size: 13px; color: #8b93a1; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   button.pw { width: 46px; height: 46px; border-radius: 50%; background: #c8102e; color: #fff; font-size: 22px; flex: none; }
@@ -27,7 +44,7 @@
   .row { display: grid; gap: 10px; margin-bottom: 10px; }
   .r2 { grid-template-columns: 1fr 1fr; } .r3 { grid-template-columns: repeat(3, 1fr); } .r4 { grid-template-columns: repeat(4, 1fr); }
   .r5 { grid-template-columns: repeat(5, 1fr); }
-  .pad { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 76px); gap: 8px; margin: 16px 0; }
+  .pad { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, clamp(54px, 9.5vh, 76px)); gap: 8px; margin: 6px 0 14px; }
   .pad button { height: auto; font-size: 26px; }
   .pad .ok { background: #c8102e; font-size: 20px; font-weight: 700; border-radius: 50%; }
   .pad .ok:active, .pad .ok.down { background: #e0284a; }
@@ -36,19 +53,18 @@
   .rock .mute { grid-row: span 2; height: auto; font-size: 15px; color: #8b93a1; }
   .colors button { height: 40px; }
   .c-red { background: #b3261e; } .c-green { background: #2e8b3e; } .c-yellow { background: #c9a227; } .c-blue { background: #2a5bd7; }
-  details { margin-top: 6px; background: #181b21; border-radius: 14px; padding: 12px 12px 2px; }
-  summary { font-size: 15px; color: #c8ccd4; cursor: pointer; padding: 0 4px 10px; }
+  .dense button { height: 46px; }
   .nums button { font-size: 22px; }
   button.on { background: #2b4a7a; color: #fff; }
   .sub { font-size: 13px; color: #8b93a1; margin: 4px 0 8px; }
   .red { background: #3a1d22; } .warn { background: #3a2f17; }
-  h2 { font-size: 13px; font-weight: 600; color: #8b93a1; text-transform: uppercase; letter-spacing: 1px; margin: 22px 0 8px; }
+  h2 { font-size: 13px; font-weight: 600; color: #8b93a1; text-transform: uppercase; letter-spacing: 1px; margin: 16px 0 8px; }
   .txt { display: flex; gap: 8px; }
   .txt input { flex: 1; min-width: 0; height: 50px; border-radius: 14px; border: 1px solid #2c313b; background: #181b21;
     color: #fff; padding: 0 14px; font-size: 16px; }
   .txt button { width: 80px; height: 50px; }
   .small { font-size: 14px; }
-  .kbbar { position: -webkit-sticky; position: sticky; top: 0; z-index: 9; background: #2f7df6; color: #fff; text-align: center;
+  .kbbar { flex: none; z-index: 9; background: #2f7df6; color: #fff; text-align: center;
     padding: 14px 16px calc(14px + env(safe-area-inset-top, 0px)); font-size: 16px; font-weight: 600; cursor: pointer;
     box-shadow: 0 4px 16px rgba(0,0,0,.5); }
   .hidden { display: none; }
@@ -61,6 +77,15 @@
   .app i { width: 52px; height: 52px; border-radius: 12px; background: #2c313b center / 76% no-repeat; }
   .app span { font-size: 12px; color: #c8ccd4; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .app.on span { color: #fff; }
+  .apps5 { grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .apps5 .app { padding: 6px 2px 5px; gap: 4px; }
+  .apps5 .app i { width: 44px; height: 44px; border-radius: 10px; }
+  .apps5 .app span { font-size: 11px; }
+  .pages { grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 6px; }
+  .pages a.lnk { height: 56px; flex-direction: column; gap: 3px; padding: 0 2px; font-size: 11px; text-align: center; line-height: 1.15; }
+  .pages a.lnk b { font-size: 20px; font-weight: normal; }
+  .dense .txt input, .dense .txt button { height: 44px; }
+  .txt button.ico { width: 52px; font-size: 18px; }
   /* now playing in one of this project's apps (np.js) */
   .np { background: #181b21; border-radius: 14px; padding: 12px 12px 2px; margin-bottom: 14px; }
   .np .t1 { font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -74,10 +99,10 @@
   .volr input { flex: 1; accent-color: #c8102e; height: 28px; }
   .volr.hidden { display: none; }
   /* touchpad: drag moves the TV pointer, tap clicks, two fingers scroll */
-  .tpad { height: 220px; border-radius: 14px; background: #1f232b; touch-action: none; display: flex; align-items: center;
+  .tpad { flex: 1 1 auto !important; min-height: 110px; border-radius: 14px; background: #1f232b; touch-action: none; display: flex; align-items: center;
     justify-content: center; text-align: center; color: #5d6472; font-size: 13px; padding: 20px; margin-bottom: 10px; }
   .tpad.down { background: #262b35; }
-  .langsel { margin: 26px 0 0; text-align: center; }
+  .langsel { margin: 18px 0 0; text-align: center; }
   .langsel select { font: inherit; font-size: 14px; color: #c8ccd4; background: #1f232b; border: 0; border-radius: 10px; padding: 8px 12px; }
 </style>
 <script src="/i18n.js"></script>
@@ -88,6 +113,32 @@
   <header><h1 data-t>📺 Comandament</h1><div id="st" data-t>connectant…</div>
     <button id="power" class="pw" aria-label="⏻">⏻</button></header>
 
+  <section class="tab" data-tab="ctl">
+  <div class="row r3">
+    <button data-k="MENU" class="small" data-t>⚙ Ajustos</button>
+    <button data-app="com.webos.app.inputmgr" class="small" data-t>⎆ Entrades</button>
+    <button data-k="QMENU" class="small" data-t>☰ Menú ràpid</button>
+  </div>
+  <div class="pad">
+    <button data-k="BACK" class="corner" data-t>↩ Enrere</button><button data-k="UP">▲</button><button data-k="HOME" class="corner" data-t>⌂ Inici</button>
+    <button data-k="LEFT">◀</button><button data-k="ENTER" class="ok">OK</button><button data-k="RIGHT">▶</button>
+    <button data-k="INFO" class="corner">ⓘ Info</button><button data-k="DOWN">▼</button><button data-k="EXIT" class="corner" data-t>✕ Surt</button>
+  </div>
+  <div class="rock">
+    <button data-k="VOLUMEUP">🔊 +</button>
+    <button data-k="MUTE" id="vol" class="mute">🔇</button>
+    <button data-k="CHANNELUP" class="small" data-t>Canal +</button>
+    <button data-k="VOLUMEDOWN">🔉 −</button>
+    <button data-k="CHANNELDOWN" class="small" data-t>Canal −</button>
+  </div>
+  <div class="volr hidden" id="volR"><span>🔈</span><input type="range" id="volI" min="0" max="100" step="1" aria-label="🔈"><span id="volN"></span></div>
+  <div class="row r4 colors">
+    <button data-k="RED" class="c-red" aria-label="RED"></button><button data-k="GREEN" class="c-green" aria-label="GREEN"></button>
+    <button data-k="YELLOW" class="c-yellow" aria-label="YELLOW"></button><button data-k="BLUE" class="c-blue" aria-label="BLUE"></button>
+  </div>
+  </section>
+
+  <section class="tab" data-tab="play">
   <div id="np" class="np hidden">
     <div class="t1" id="npT"></div><div class="t2" id="npS"></div>
     <div id="npBar"><input type="range" id="npR" min="0" max="100" step="1" value="0" aria-label="⏱">
@@ -99,53 +150,11 @@
     </div>
     <div class="row r2" id="npSel"><select id="npSub" aria-label="CC"></select><select id="npAud" aria-label="🔈"></select></div>
   </div>
-
-  <div class="row r2">
-    <a class="lnk" href="/envia" data-t>📤 Envia a la TV</a>
-    <a class="lnk" href="/enviats" data-t>🗂 Enviats</a>
-  </div>
-  <div class="row r2">
-    <a class="lnk" href="/estadistiques" data-t>📊 Estadístiques</a>
-    <a class="lnk" href="/estat" data-t>🩺 Estat de la TV</a>
-  </div>
-  <div class="row"><a class="lnk" href="/veure" data-t>📺 Veure la TV al mòbil</a></div>
-
-  <div class="row r3" style="margin-top:16px">
-    <button data-k="MENU" class="small" data-t>⚙ Ajustos</button>
-    <button data-app="com.webos.app.inputmgr" class="small" data-t>⎆ Entrades</button>
-    <button data-k="QMENU" class="small" data-t>☰ Menú ràpid</button>
-  </div>
-
-  <div class="pad">
-    <button data-k="BACK" class="corner" data-t>↩ Enrere</button><button data-k="UP">▲</button><button data-k="HOME" class="corner" data-t>⌂ Inici</button>
-    <button data-k="LEFT">◀</button><button data-k="ENTER" class="ok">OK</button><button data-k="RIGHT">▶</button>
-    <button data-k="INFO" class="corner">ⓘ Info</button><button data-k="DOWN">▼</button><button data-k="EXIT" class="corner" data-t>✕ Surt</button>
-  </div>
-
-  <div class="rock">
-    <button data-k="VOLUMEUP">🔊 +</button>
-    <button data-k="MUTE" id="vol" class="mute">🔇</button>
-    <button data-k="CHANNELUP" class="small" data-t>Canal +</button>
-    <button data-k="VOLUMEDOWN">🔉 −</button>
-    <button data-k="CHANNELDOWN" class="small" data-t>Canal −</button>
-  </div>
-  <div class="volr hidden" id="volR"><span>🔈</span><input type="range" id="volI" min="0" max="100" step="1" aria-label="🔈"><span id="volN"></span></div>
-
-  <div class="row r5" style="margin-top:10px">
+  <div class="sub" id="npNone" data-t>Quan 3Cat Lite, SX3 Lite, Jellyfin Lite o Pantalla reprodueixen alguna cosa, aquí la pots controlar. Les tecles de sota funcionen amb qualsevol app.</div>
+  <div class="row r5">
     <button data-k="REWIND">⏪</button><button data-k="PLAY">▶</button><button data-k="PAUSE">⏸</button><button data-k="STOP">⏹</button><button data-k="FASTFORWARD">⏩</button>
   </div>
-  <div class="row r4 colors">
-    <button data-k="RED" class="c-red" aria-label="RED"></button><button data-k="GREEN" class="c-green" aria-label="GREEN"></button>
-    <button data-k="YELLOW" class="c-yellow" aria-label="YELLOW"></button><button data-k="BLUE" class="c-blue" aria-label="BLUE"></button>
-  </div>
-
-  <details id="tpD">
-    <summary data-t>🖱 Touchpad (punter de la TV)</summary>
-    <div class="tpad" id="tpad" data-t>Arrossega per moure el punter · toca per fer clic · dos dits per desplaçar</div>
-  </details>
-
-  <details id="more">
-    <summary data-t>Números i més tecles</summary>
+  <div class="dense">
     <div class="row r3 nums">
       <button data-k="1">1</button><button data-k="2">2</button><button data-k="3">3</button>
       <button data-k="4">4</button><button data-k="5">5</button><button data-k="6">6</button>
@@ -161,28 +170,10 @@
       <button data-k="RECORD" class="small" data-t>⏺ Grava</button>
     </div>
     <div class="sub" data-t>Aquesta TV no exposa les tecles de subtítols, audiodescripció (AD) ni cerca.</div>
-  </details>
-
-  <h2 id="kbH" data-t>Teclat</h2>
-  <div class="txt">
-    <input id="t" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
-      placeholder="El que escriguis surt a la TV" data-tp enterkeyhint="go">
-    <button id="tClr" class="small" style="width:56px">⌫</button><button id="send" class="small" data-t>Intro</button>
   </div>
-  <div class="sub" id="kbSt" data-t>Obre un camp de text a la TV (navegador, Wi-Fi, Jellyfin Lite…) i escriu aquí. YouTube i Netflix fan servir un teclat propi i no ho reben.</div>
+  </section>
 
-  <h2 data-t>Missatge a la pantalla</h2>
-  <div class="txt"><input id="m" type="text" maxlength="300" placeholder="Ex.: El sopar és a taula!" data-tp enterkeyhint="send"></div>
-  <div class="row r2" style="margin-top:10px">
-    <button id="mToast" class="small" data-t>💬 Avís breu</button>
-    <button id="mAlert" class="small warn" data-t>🔔 Alerta (cal OK)</button>
-  </div>
-  <div class="row r3">
-    <button data-msg="EL SOPAR ÉS A TAULA! 🍽" class="small" data-t>🍽 Sopar</button>
-    <button data-msg="HORA D'ANAR A DORMIR 🌙" class="small" data-t>🌙 A dormir</button>
-    <button data-msg="MIRA EL MÒBIL, SI US PLAU 📱" class="small" data-t>📱 Mòbil</button>
-  </div>
-
+  <section class="tab" data-tab="apps">
   <h2>Apps</h2>
   <!-- replaced by the TV's installed apps (/api/apps); these stay if that fails -->
   <div class="row r3" id="apps">
@@ -199,7 +190,6 @@
     <button data-app="cat.brillo.plus" class="small">☀ Brillo+</button>
     <button data-app="org.webosbrew.hbchannel" class="small">Homebrew</button>
   </div>
-
   <h2 data-t>Entrades</h2>
   <div class="row r4">
     <button data-app="com.webos.app.inputmgr" class="small" data-t>⎆ Totes</button>
@@ -207,7 +197,39 @@
     <button data-app="com.webos.app.hdmi2" class="small">HDMI 2</button>
     <button data-app="com.webos.app.hdmi3" class="small">HDMI 3</button>
   </div>
+  <div class="row pages">
+    <a class="lnk" href="/envia"><b>📤</b><span data-t>Envia a la TV</span></a>
+    <a class="lnk" href="/enviats"><b>🗂</b><span data-t>Enviats</span></a>
+    <a class="lnk" href="/veure"><b>📺</b><span data-t>Veure la TV</span></a>
+    <a class="lnk" href="/estadistiques"><b>📊</b><span data-t>Estadístiques</span></a>
+    <a class="lnk" href="/estat"><b>🩺</b><span data-t>Estat de la TV</span></a>
+  </div>
+  </section>
 
+  <section class="tab" data-tab="kb">
+  <h2 id="kbH" data-t>Teclat</h2>
+  <div class="txt">
+    <input id="t" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+      placeholder="El que escriguis surt a la TV" data-tp enterkeyhint="go">
+    <button id="tClr" class="small" style="width:56px">⌫</button><button id="send" class="small" data-t>Intro</button>
+  </div>
+  <div class="sub" id="kbSt" data-t>Obre un camp de text a la TV (navegador, Wi-Fi, Jellyfin Lite…) i escriu aquí. YouTube i Netflix fan servir un teclat propi i no ho reben.</div>
+  <h2 data-t>Missatge a la pantalla</h2>
+  <div class="txt" style="margin-bottom:10px"><input id="m" type="text" maxlength="300" placeholder="Ex.: El sopar és a taula!" data-tp enterkeyhint="send">
+    <button id="mToast" class="ico" aria-label="💬">💬</button>
+    <button id="mAlert" class="ico warn" aria-label="🔔">🔔</button>
+  </div>
+  <div class="sub" data-t>💬 avís breu · 🔔 alerta que cal tancar amb OK</div>
+  <div class="row r3">
+    <button data-msg="EL SOPAR ÉS A TAULA! 🍽" class="small" data-t>🍽 Sopar</button>
+    <button data-msg="HORA D'ANAR A DORMIR 🌙" class="small" data-t>🌙 A dormir</button>
+    <button data-msg="MIRA EL MÒBIL, SI US PLAU 📱" class="small" data-t>📱 Mòbil</button>
+  </div>
+  <h2 data-t>🖱 Touchpad (punter de la TV)</h2>
+  <div class="tpad" id="tpad" data-t>Arrossega per moure el punter · toca per fer clic · dos dits per desplaçar</div>
+  </section>
+
+  <section class="tab dense" data-tab="pwr">
   <h2 data-t>Energia</h2>
   <div class="row r2">
     <button id="scrOff" class="small warn" data-t>Pantalla off</button>
@@ -243,14 +265,22 @@
     <button data-sleep="180" class="small">3 h</button>
     <button data-sleep="240" class="small">4 h</button>
   </div>
-  <div class="txt" style="margin-bottom:10px">
+  <div class="txt">
     <input id="sl" type="text" inputmode="decimal" placeholder="Minuts (45) o hora (23:15)" data-tp enterkeyhint="done">
     <button id="slGo" class="small" data-t>Programa</button>
+    <button data-sleep="off" class="small warn" aria-label="✕" data-t>✕ Atura</button>
   </div>
-  <div class="row"><button data-sleep="off" class="small warn" data-t>Cancel·la el temporitzador</button></div>
 
   <div class="langsel"><select id="lang" aria-label="Idioma / Language"></select></div>
+  </section>
 </main>
+<nav class="tabs">
+  <button data-go="ctl"><b>🎮</b><span data-t>Comandament</span></button>
+  <button data-go="play" id="goPlay"><b>⏯</b><span data-t>Reproducció</span></button>
+  <button data-go="apps"><b>▦</b><span>Apps</span></button>
+  <button data-go="kb"><b>⌨</b><span data-t>Teclat</span></button>
+  <button data-go="pwr"><b>⚡</b><span data-t>Energia</span></button>
+</nav>
 <script>
   translatePage(); langPicker();
   var st = document.getElementById('st');
@@ -337,7 +367,7 @@
   fetch('/api/apps').then(function (r) { return r.json(); }).then(function (j) {
     if (!j.apps || !j.apps.length) return;
     var box = document.getElementById('apps');
-    box.innerHTML = ''; box.className = 'row r4';
+    box.innerHTML = ''; box.className = 'row apps5';
     j.apps.forEach(function (a) {
       var b = document.createElement('button'), i = document.createElement('i'), s = document.createElement('span');
       b.className = 'app'; b.setAttribute('data-app', a.id); b.title = a.title;
@@ -349,9 +379,19 @@
     });
     mark('data-app', curApp);
   }).catch(function () {});
-  var more = document.getElementById('more');
-  try { more.open = localStorage.getItem('more') === '1'; } catch (e) { /* no storage */ }
-  more.addEventListener('toggle', function () { try { localStorage.setItem('more', more.open ? '1' : '0'); } catch (e) { /* no storage */ } });
+  // tabs: the whole remote fits on the phone screen; the last tab is remembered
+  var tabBtns = document.querySelectorAll('[data-go]');
+  function showTab(id) {
+    if (!document.querySelector('[data-tab="' + id + '"]')) id = 'ctl';
+    document.querySelectorAll('[data-tab]').forEach(function (s) { s.classList.toggle('sel', s.getAttribute('data-tab') === id); });
+    tabBtns.forEach(function (b) { b.classList.toggle('sel', b.getAttribute('data-go') === id); });
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    try { localStorage.setItem('tab', id); } catch (e) { /* no storage */ }
+  }
+  tabBtns.forEach(function (b) { tap(b, function () { showTab(b.getAttribute('data-go')); }); });
+  var tab0 = 'ctl';
+  try { tab0 = localStorage.getItem('tab') || 'ctl'; } catch (e) { /* no storage */ }
+  showTab(tab0);
 
   // Keyboard: the input box is mirrored into the TV field as you type (insertText with replace),
   // one request at a time so they never arrive out of order. /api/kb tells when the TV wants text.
@@ -374,7 +414,7 @@
   t.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); enter(); } });
   tap(document.getElementById('tClr'), function () { t.value = ''; mirror(); t.focus(); });
   kbBar.addEventListener('click', function () {
-    t.focus(); t.scrollIntoView({ block: 'center' }); kbBar.classList.add('hidden');
+    showTab('kb'); t.focus(); kbBar.classList.add('hidden');
   });
   t.addEventListener('focus', function () { kbBar.classList.add('hidden'); });
   function showKb(k) {
@@ -451,6 +491,8 @@
   function showNow(n) {
     np.cur = n;
     np.el.classList.toggle('hidden', !n);
+    document.getElementById('npNone').classList.toggle('hidden', !!n);
+    document.getElementById('goPlay').classList.toggle('live', !!n);
     if (!n) return;
     document.getElementById('npT').textContent = n.title || '';
     document.getElementById('npS').textContent = n.sub || '';
@@ -527,9 +569,6 @@
     pad.addEventListener('pointerup', up);
     pad.addEventListener('pointercancel', up);
     pad.addEventListener('contextmenu', function (e) { e.preventDefault(); });
-    var d = document.getElementById('tpD');
-    try { d.open = localStorage.getItem('tp') === '1'; } catch (e) { /* no storage */ }
-    d.addEventListener('toggle', function () { try { localStorage.setItem('tp', d.open ? '1' : '0'); } catch (e) { /* no storage */ } });
   })();
 
   tap(document.getElementById('scrOff'), function () { api('screen?on=0'); });

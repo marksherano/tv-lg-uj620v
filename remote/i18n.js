@@ -271,7 +271,11 @@ var T_ES = {
   "Màxima": "Máxima",
   "{0} imatges/s": "{0} imágenes/s",
   "No es pot veure la pantalla de la TV (és apagada?)": "No se puede ver la pantalla de la TV (¿está apagada?)",
-  "Sense so i a unes quantes imatges per segon. Netflix i altres apps protegides poden sortir en negre. Gira el mòbil per veure-ho més gran.": "Sin sonido y a unas pocas imágenes por segundo. Netflix y otras apps protegidas pueden salir en negro. Gira el móvil para verlo más grande."
+  "Sense so i a unes quantes imatges per segon. Netflix i altres apps protegides poden sortir en negre. Gira el mòbil per veure-ho més gran.": "Sin sonido y a unas pocas imágenes por segundo. Netflix y otras apps protegidas pueden salir en negro. Gira el móvil para verlo más grande.",
+  "Reproducció": "Reproducción",
+  "✕ Atura": "✕ Parar",
+  "Quan 3Cat Lite, SX3 Lite, Jellyfin Lite o Pantalla reprodueixen alguna cosa, aquí la pots controlar. Les tecles de sota funcionen amb qualsevol app.": "Cuando 3Cat Lite, SX3 Lite, Jellyfin Lite o Pantalla reproducen algo, aquí lo puedes controlar. Las teclas de abajo funcionan con cualquier app.",
+  "💬 avís breu · 🔔 alerta que cal tancar amb OK": "💬 aviso breve · 🔔 alerta que hay que cerrar con OK"
 };
 
 var T_EN = {
@@ -496,5 +500,9 @@ var T_EN = {
   "Màxima": "Highest",
   "{0} imatges/s": "{0} frames/s",
   "No es pot veure la pantalla de la TV (és apagada?)": "Can't see the TV screen (is it off?)",
-  "Sense so i a unes quantes imatges per segon. Netflix i altres apps protegides poden sortir en negre. Gira el mòbil per veure-ho més gran.": "No sound, a few frames a second. Netflix and other protected apps may show up black. Turn the phone sideways to see it bigger."
+  "Sense so i a unes quantes imatges per segon. Netflix i altres apps protegides poden sortir en negre. Gira el mòbil per veure-ho més gran.": "No sound, a few frames a second. Netflix and other protected apps may show up black. Turn the phone sideways to see it bigger.",
+  "Reproducció": "Playing",
+  "✕ Atura": "✕ Stop",
+  "Quan 3Cat Lite, SX3 Lite, Jellyfin Lite o Pantalla reprodueixen alguna cosa, aquí la pots controlar. Les tecles de sota funcionen amb qualsevol app.": "When 3Cat Lite, SX3 Lite, Jellyfin Lite or Pantalla play something, you can control it here. The keys below work with any app.",
+  "💬 avís breu · 🔔 alerta que cal tancar amb OK": "💬 short notice · 🔔 alert that must be closed with OK"
 };
