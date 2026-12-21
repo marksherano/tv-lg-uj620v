@@ -199,7 +199,9 @@ serves itself (`/hls/`), and the TV starts after about 10 seconds while the rest
 progress bar shows the whole video: jumping to a part that is not ready yet starts it again from there
 (another ~10 s). A link with a time (`&t=1m30s`) starts there, and a playlist link (`&list=…`) plays
 its videos one after another (up to 100), each prepared when it comes up. The service only answers on
-the local network.
+the local network. With [deno](https://deno.com) in `~/.deno/bin` (the service looks for it there),
+yt-dlp solves YouTube's JavaScript challenges; without it many addresses fail (error 403) and the
+service has to try again.
 
 Installing it on the computer (no root; started from the user's `crontab`, yt-dlp updates itself daily):
 
@@ -207,6 +209,7 @@ Installing it on the computer (no root; started from the user's `crontab`, yt-dl
 mkdir -p ~/tvlinks && cp tvlinks/tvlinks.py tvlinks/start.sh ~/tvlinks/
 curl -sSL -o ~/tvlinks/yt-dlp https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp
 chmod +x ~/tvlinks/yt-dlp ~/tvlinks/start.sh
+mkdir -p ~/.deno/bin && curl -sSL -o /tmp/deno.zip https://github.com/denoland/deno/releases/latest/download/deno-x86_64-unknown-linux-gnu.zip && unzip -o /tmp/deno.zip -d ~/.deno/bin
 (crontab -l; echo '@reboot $HOME/tvlinks/start.sh'; echo '*/5 * * * * $HOME/tvlinks/start.sh'
  echo '30 5 * * * python3 $HOME/tvlinks/yt-dlp -U >> $HOME/tvlinks/update.log 2>&1') | crontab -
 ~/tvlinks/start.sh

@@ -27,13 +27,19 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = 8097
 HERE = os.path.dirname(os.path.abspath(__file__))
-YTDLP = os.path.join(HERE, 'yt-dlp')
-WAKE = os.path.join(HERE, 'wake.json')  # {"mac", "ip", "port"} sent by the TV, kept on this box only  # zipapp, kept up to date by `yt-dlp -U` from cron
-# webOS 3.9 plays H.264 MP4 and HLS: prefer one progressive MP4, then HLS, up to 1080p. YouTube no
-# longer offers video and sound in one file, so then H.264 video + AAC sound, joined here (see remux).
-FORMAT = ('best[ext=mp4][vcodec^=avc1][height<=1080][protocol^=http]'
-          '/best[ext=mp4][height<=1080][protocol^=http]'
-          '/best[protocol^=m3u8][height<=1080]'
+YTDLP = os.path.join(HERE, 'yt-dlp')  # zipapp, kept up to date by `yt-dlp -U` from cron
+WAKE = os.path.join(HERE, 'wake.json')  # {"mac", "ip", "port"} sent by the TV, kept on this box only
+# yt-dlp solves YouTube's JS challenges with deno (official install: ~/.deno/bin, not on cron's PATH);
+# without it many of the addresses it gives answer 403.
+DENO = os.path.expanduser('~/.deno/bin')
+if os.path.isfile(os.path.join(DENO, 'deno')):
+    os.environ['PATH'] = DENO + os.pathsep + os.environ.get('PATH', '')
+# webOS 3.9 plays H.264 MP4 and HLS: prefer one progressive MP4, then HLS, 720p to 1080p. YouTube only
+# offers video and sound in one file at 360p, so then H.264 video + AAC sound, joined here (see remux);
+# the last two catch sites that only have small files.
+FORMAT = ('best[ext=mp4][vcodec^=avc1][height>=720][height<=1080][protocol^=http]'
+          '/best[ext=mp4][height>=720][height<=1080][protocol^=http]'
+          '/best[protocol^=m3u8][height>=720][height<=1080]'
           '/bv*[vcodec^=avc1][height<=1080][protocol^=http]+ba[ext=m4a][protocol^=http]'
           '/best[height<=1080]/best')
 
@@ -41,8 +47,8 @@ FORMAT = ('best[ext=mp4][vcodec^=avc1][height<=1080][protocol^=http]'
 def resolve(link, host, start=0):
     """start (seconds): where the TV should begin. A joined stream (remux) begins there itself and its
     time 0 is `offset`; with a direct URL the TV seeks to `start` itself (offset 0).
-    googlevideo now and then answers 403 to addresses yt-dlp has just given (without a JS runtime yt-dlp only
-    gets clients whose URLs often fail): then up to twice more, with new ones."""
+    googlevideo now and then answers 403 to addresses yt-dlp has just given (above all without deno, when
+    yt-dlp only gets clients whose URLs often fail): then up to twice more, with new ones."""
     for attempt in range(3):
         code, out = resolve_once(link, host, start)
         if not (code == 502 and '403' in out.get('error', '')):
