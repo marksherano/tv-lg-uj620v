@@ -23,6 +23,10 @@
   .tab { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; display: none; flex-direction: column; padding-bottom: 12px; }
   .tab.sel { display: flex; }
   .tab > * { flex: none; }
+  /* sideways swipe between tabs: the browser keeps vertical scrolling, the page handles the rest */
+  main { overflow: hidden; }
+  .tab { touch-action: pan-y; will-change: transform; }
+  .tab.slide { transition: transform .22s ease-out, opacity .22s ease-out; }
   .tab h2 { margin: 10px 0 6px; }
   .tab h2:first-child { margin-top: 2px; }
   /* tab bar; the iPhone "go home" swipe starts here, but buttons only act on a still release (tap) */
@@ -392,6 +396,64 @@
   var tab0 = 'ctl';
   try { tab0 = localStorage.getItem('tab') || 'ctl'; } catch (e) { /* no storage */ }
   showTab(tab0);
+
+  // Sideways swipe: drag the tab left/right and let go past a third of the width (or flick it) to go
+  // to the next/previous tab. Not on the touchpad, sliders or text fields; the direction is decided
+  // by the first 10 px, so vertical scrolling and button taps (tap() cancels on movement) are untouched.
+  (function () {
+    var ORDER = ['ctl', 'play', 'apps', 'kb', 'pwr'];
+    var sx = 0, sy = 0, t0 = 0, dx = 0, mode = '', el = null;
+    function cur() { return document.querySelector('.tab.sel'); }
+    function slideIn(dir) {
+      var s = cur();
+      s.classList.remove('slide');
+      s.style.transform = 'translateX(' + (dir * 60) + 'px)'; s.style.opacity = '.4';
+      s.offsetWidth;   // apply the start position before the transition
+      s.classList.add('slide');
+      s.style.transform = ''; s.style.opacity = '';
+    }
+    document.querySelector('main').addEventListener('touchstart', function (e) {
+      mode = '';
+      if (e.touches.length !== 1) { mode = 'no'; return; }
+      var tg = e.target;
+      if (tg.closest && tg.closest('.tpad, input, select, textarea')) { mode = 'no'; return; }
+      sx = e.touches[0].clientX; sy = e.touches[0].clientY; t0 = Date.now(); dx = 0;
+      el = cur();
+    }, { passive: true });
+    document.querySelector('main').addEventListener('touchmove', function (e) {
+      if (mode === 'no' || !el) return;
+      var x = e.touches[0].clientX - sx, y = e.touches[0].clientY - sy;
+      if (!mode) {
+        if (Math.abs(x) < 10 && Math.abs(y) < 10) return;
+        mode = Math.abs(x) > Math.abs(y) * 1.2 ? 'x' : 'no';
+        if (mode !== 'x') return;
+        el.classList.remove('slide');
+      }
+      e.preventDefault();
+      var i = ORDER.indexOf(el.getAttribute('data-tab'));
+      var edge = (x > 0 && i === 0) || (x < 0 && i === ORDER.length - 1);
+      dx = edge ? x / 4 : x;   // nothing beyond the first/last tab: resist
+      el.style.transform = 'translateX(' + dx + 'px)';
+    }, { passive: false });
+    function end() {
+      if (mode !== 'x' || !el) { mode = ''; return; }
+      mode = '';
+      var s = el; el = null;
+      var w = s.offsetWidth || 360, i = ORDER.indexOf(s.getAttribute('data-tab'));
+      var fast = Math.abs(dx) > 40 && Math.abs(dx) / Math.max(1, Date.now() - t0) > 0.5;
+      var j = (Math.abs(dx) > w / 3 || fast) ? i + (dx < 0 ? 1 : -1) : i;
+      if (j !== i && j >= 0 && j < ORDER.length) {
+        s.classList.remove('slide'); s.style.transform = '';
+        if (navigator.vibrate) navigator.vibrate(10);
+        showTab(ORDER[j]);
+        slideIn(dx < 0 ? 1 : -1);
+      } else {
+        s.classList.add('slide'); s.style.transform = '';   // back where it was
+      }
+    }
+    document.querySelector('main').addEventListener('touchend', end);
+    document.querySelector('main').addEventListener('touchcancel', end);
+  })();
 
   // Keyboard: the input box is mirrored into the TV field as you type (insertText with replace),
   // one request at a time so they never arrive out of order. /api/kb tells when the TV wants text.
