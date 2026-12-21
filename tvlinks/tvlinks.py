@@ -40,7 +40,18 @@ FORMAT = ('best[ext=mp4][vcodec^=avc1][height<=1080][protocol^=http]'
 
 def resolve(link, host, start=0):
     """start (seconds): where the TV should begin. A joined stream (remux) begins there itself and its
-    time 0 is `offset`; with a direct URL the TV seeks to `start` itself (offset 0)."""
+    time 0 is `offset`; with a direct URL the TV seeks to `start` itself (offset 0).
+    googlevideo now and then answers 403 to addresses yt-dlp has just given (without a JS runtime yt-dlp only
+    gets clients whose URLs often fail): then up to twice more, with new ones."""
+    for attempt in range(3):
+        code, out = resolve_once(link, host, start)
+        if not (code == 502 and '403' in out.get('error', '')):
+            break
+        sys.stderr.write('%s 403 from googlevideo, asking yt-dlp again\n' % time.strftime('%d/%b/%Y %H:%M:%S'))
+    return code, out
+
+
+def resolve_once(link, host, start):
     p = subprocess.run([sys.executable, YTDLP, '-J', '--no-playlist', '--no-warnings', '-f', FORMAT, link],
                        capture_output=True, text=True, timeout=90)
     if p.returncode != 0:
@@ -118,12 +129,30 @@ def hls_clean(keep_id):
 
 
 def hls_segments(d):
+    """(segments written, finished). A stopped job also gets ENDLIST from ffmpeg: it is marked with a
+    `stopped` file and does not count as finished, so asking for it again starts it again."""
     try:
         with open(os.path.join(d, 'index.m3u8')) as f:
             text = f.read()
     except OSError:
         return 0, False
-    return text.count('#EXTINF'), '#EXT-X-ENDLIST' in text
+    return text.count('#EXTINF'), '#EXT-X-ENDLIST' in text and not os.path.exists(os.path.join(d, 'stopped'))
+
+
+def stop_others(keep):
+    """One TV, one stream: once `keep` is ready, the other jobs stop (not before, so a failed jump
+    leaves what was playing whole)."""
+    with jobs_lock:
+        for other, op in list(jobs.items()):
+            if other == keep:
+                continue
+            if op.poll() is None:
+                op.terminate()
+                try:
+                    open(os.path.join(HLS_DIR, other, 'stopped'), 'w').close()
+                except OSError:
+                    pass
+            jobs.pop(other, None)
 
 
 def remux(link, parts, start=0):
@@ -134,11 +163,6 @@ def remux(link, parts, start=0):
         p = jobs.get(jid)
         n, ended = hls_segments(d)
         if not ended and not (p and p.poll() is None):
-            # stop the previous video (one TV, one stream) and start this one
-            for other, op in list(jobs.items()):
-                if op.poll() is None:
-                    op.terminate()
-                jobs.pop(other, None)
             shutil.rmtree(d, ignore_errors=True)
             os.makedirs(d)
             args = ['ffmpeg', '-nostdin', '-loglevel', 'error']
@@ -162,6 +186,7 @@ def remux(link, parts, start=0):
     while time.time() < end:
         n, ended = hls_segments(d)
         if n >= HLS_READY or ended:
+            stop_others(jid)
             return 200, jid
         if p and p.poll() is not None:
             try:
@@ -171,6 +196,8 @@ def remux(link, parts, start=0):
                 err = 'ffmpeg'
             return 502, {'error': "no s'ha pogut preparar el vídeo: " + err[-200:]}
         time.sleep(0.5)
+    if p and p.poll() is None:
+        p.terminate()
     return 504, {'error': 'el vídeo triga massa a arribar'}
 
 

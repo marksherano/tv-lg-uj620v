@@ -78,13 +78,17 @@
   }
   function play(it) { video.src = it.url; video.load(); video.play(); }
   function restart(it, s) {
+    var had = !!it.url;   // a seek: what was playing is still loaded
     $('msg').textContent = T('Carregant…');
     video.pause();
     resolve(it, s, function (j, err) {
       if (cur() !== it) return;
       if (!j) {
         $('msg').textContent = err || T('Aquesta TV no pot reproduir aquest vídeo');
-        if (items.length > 1) slideTimer = setTimeout(function () { show(idx + 1); }, 3000);
+        if (had) {   // could not jump there: go on from where it was
+          video.play();
+          setTimeout(function () { if (cur() === it) $('msg').textContent = ''; }, 5000);
+        } else if (items.length > 1) slideTimer = setTimeout(function () { show(idx + 1); }, 3000);
         return;
       }
       it.url = j.url; it.off = j.off || 0; it.at = j.at || 0;
