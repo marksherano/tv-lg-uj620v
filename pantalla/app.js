@@ -118,7 +118,7 @@
     }
   }
 
-  document.addEventListener('keydown', function (ev) {
+  function onKey(ev) {
     var k = ev.keyCode, it = cur();
     if (k === 461 || k === 27) { window.close(); return; }
     if (!it) return;
@@ -138,6 +138,18 @@
     }
     ev.preventDefault();
     showBar();
+  }
+  document.addEventListener('keydown', onKey);
+
+  // pointer (Magic Remote, or the web remote's touchpad), see mouse.js: moving it shows the bar, a click
+  // is OK (pause / play), the wheel goes to the previous / next item
+  MOUSE.start({
+    hover: function () { if (cur()) showBar(); return true; },
+    key: function (k) { onKey({ keyCode: k, preventDefault: function () {} }); },
+    wheel: function (down) {
+      var it = cur();
+      if (it) onKey({ keyCode: it.type === 'video' ? (down ? 40 : 38) : (down ? 39 : 37), preventDefault: function () {} });
+    }
   });
 
   // the phone shows and drives what is on screen through the web remote (np.js)
