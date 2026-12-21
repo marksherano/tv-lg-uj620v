@@ -228,8 +228,8 @@
       it.el.className += ' focus';
       var top = it.el.offsetTop, row = v.rows[v.focus.r];
       if (row && row.header) top -= 70;   // keep the letter heading visible
-      $('grid').style.top = (-Math.max(0, top - 40)) + 'px';
-    } else if (area !== 'grid') {
+      if (!mouseFocus) $('grid').style.top = (-Math.max(0, top - 40)) + 'px';
+    } else if (area !== 'grid' && !mouseFocus) {
       $('grid').style.top = '0px';
     }
     lazyImages();
@@ -939,7 +939,7 @@
     return true;
   }
 
-  document.addEventListener('keydown', function (ev) {
+  function onKey(ev) {
     var k = ev.keyCode, now = Date.now();
     rep = (k === lastKey && now - lastTime < 250) ? rep + 1 : 0;
     lastKey = k; lastTime = now;
@@ -970,6 +970,33 @@
       updateFocus(); ev.preventDefault(); return;
     }
     if (gridKey(k)) ev.preventDefault();
+  }
+  document.addEventListener('keydown', onKey);
+
+  /* ---------- pointer (Magic Remote, or the web remote's touchpad): see mouse.js ----------
+     hovering a tab, the search box or an item focuses it without scrolling it away from under the
+     pointer; a click is OK on it (in the player, OK); the wheel is up/down */
+  var mouseFocus = false;
+  function itemAt(el) {
+    var node = MOUSE.up(el, '.card, .letter, .chip, .epg'), v = view();
+    if (!node || !v) return null;
+    for (var r = 0; r < v.rows.length; r++) {
+      for (var c = 0; c < v.rows[r].length; c++) if (v.rows[r][c].el === node) return { r: r, c: c };
+    }
+    return null;
+  }
+  MOUSE.start({
+    hover: function (el) {
+      if (playing) return true;
+      var t = MOUSE.up(el, '#tabs .tab'), at;
+      if (t) { tabFocus = MOUSE.index(t); area = 'tabs'; }
+      else if (MOUSE.up(el, '#q')) area = 'search';
+      else if ((at = itemAt(el))) { area = 'grid'; view().focus = at; }
+      else return false;
+      mouseFocus = true; updateFocus(); mouseFocus = false;
+      return true;
+    },
+    key: function (k) { onKey({ keyCode: k, preventDefault: function () {} }); }
   });
 
   document.addEventListener('webkitvisibilitychange', function () {

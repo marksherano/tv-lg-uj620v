@@ -214,7 +214,7 @@
       else if (y + hgt + 20 > top + VIEW_H) top = y + hgt + 40 - VIEW_H;
       if (v.focus.r === 0) top = 0;
     } else top = 0;
-    g.style.top = (-top) + 'px';
+    if (!mouseFocus) g.style.top = (-top) + 'px';
     lazyImages();
     if (area === 'grid' && v.more && v.focus.r >= v.rows.length - 2) { var m = v.more; v.more = null; m(); }
   }
@@ -1045,7 +1045,7 @@
     return true;
   }
 
-  document.addEventListener('keydown', function (ev) {
+  function onKey(ev) {
     var k = ev.keyCode, now = Date.now();
     rep = (k === lastKey && now - lastTime < 250) ? rep + 1 : 0;
     lastKey = k; lastTime = now;
@@ -1071,6 +1071,38 @@
       updateFocus(); ev.preventDefault(); return;
     }
     if (gridKey(k)) ev.preventDefault();
+  }
+  document.addEventListener('keydown', onKey);
+
+  /* ---------- pointer (Magic Remote, or the web remote's touchpad): see mouse.js ----------
+     hovering a tab, the search box or an item focuses it without scrolling it away from under the
+     pointer; a click is OK on it (in the player, OK); the wheel is up/down */
+  var mouseFocus = false;
+  function itemAt(el) {
+    var node = MOUSE.up(el, '.card, .chip'), v = view();
+    if (!node || !v) return null;
+    for (var r = 0; r < v.rows.length; r++) {
+      for (var c = 0; c < v.rows[r].length; c++) if (v.rows[r][c].el === node) return { r: r, c: c };
+    }
+    return null;
+  }
+  MOUSE.start({
+    hover: function (el) {
+      if ($('setup').className.indexOf('hidden') < 0) {
+        var f = MOUSE.up(el, '#setup .f'), els = setupEls();
+        for (var i = 0; i < els.length; i++) if (els[i] === f) { setupIdx = i; setupFocus(); return true; }
+        return false;
+      }
+      if (playing) return true;
+      var t = MOUSE.up(el, '#tabs .tab'), at;
+      if (t) { tabFocus = MOUSE.index(t); area = 'tabs'; }
+      else if (MOUSE.up(el, '#q')) area = 'search';
+      else if ((at = itemAt(el))) { area = 'grid'; view().focus = at; }
+      else return false;
+      mouseFocus = true; updateFocus(); mouseFocus = false;
+      return true;
+    },
+    key: function (k) { onKey({ keyCode: k, preventDefault: function () {} }); }
   });
 
   document.addEventListener('webkitvisibilitychange', function () {
