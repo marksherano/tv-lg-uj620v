@@ -28,7 +28,7 @@ Apps y herramientas caseras para una **LG 49UJ620V** (2017, webOS 3.9) rooteada 
 | [`jellyfin/`](jellyfin) | **Jellyfin Lite** — cliente ligero de [Jellyfin](https://jellyfin.org): inicio con «Seguir viendo», «Siguientes capítulos» y novedades, una pestaña por biblioteca (A–Z, novedades, no vistos…), series por temporadas, ficha con sinopsis, búsqueda, subtítulos, cambio de audio, botón para saltar la intro y los créditos y capítulo siguiente automático. Entra con Quick Connect (un código en pantalla) o usuario y contraseña, y guarda la posición en el servidor. Reproduce directamente MP4/MOV (H.264, HEVC) y WebM; el resto (MKV…) lo convierte el servidor a HLS. |
 | [`pantalla/`](pantalla) | **Pantalla** — app de la TV que muestra lo que se envía desde el móvil: fotos (pase automático; arriba gira la foto, abajo la amplía a toda la pantalla) y vídeos (incluido HEVC `.mov` del iPhone). |
 | [`arrencada/`](arrencada) | **Arrencada** — app invisible que la TV abre sola al encenderse y que activa los servicios de Homebrew Channel (telnet, ssh, mando…) sin tener que abrirlo. |
-| [`tvlinks/`](tvlinks) | **tvlinks** — servicio para un ordenador de casa siempre encendido (Linux) que, con yt-dlp, convierte enlaces de páginas de vídeo (RTVE, clips de Atresplayer, autonómicas, Vimeo…) en la dirección directa que la TV puede reproducir (el contenido con DRM no funciona). También enciende la TV desde el móvil. |
+| [`tvlinks/`](tvlinks) | **tvlinks** — servicio para un ordenador de casa siempre encendido (Linux) que, con yt-dlp, convierte enlaces de páginas de vídeo (YouTube, RTVE, clips de Atresplayer, autonómicas, Vimeo…) en la dirección directa que la TV puede reproducir (el contenido con DRM no funciona); en YouTube une el vídeo y el sonido con ffmpeg. También enciende la TV desde el móvil. |
 | [`tvtool/`](tvtool) | Herramientas para el ordenador (Python): instalador en un solo paso (`install.py`), consola root por telnet, subir archivos, depurar apps por CDP, script de limpieza (*debloat*). |
 | [`build/make_ipk.py`](build/make_ipk.py) | Empaqueta una carpeta de app en un `.ipk` instalable. |
 
@@ -192,9 +192,12 @@ Si algo va mal:
 ## Enlaces de vídeo con yt-dlp
 
 La TV no puede ejecutar yt-dlp (su Python es demasiado antiguo), así que lo hace otro ordenador de la
-red local que esté siempre encendido (un miniPC, un NAS con Linux…) con Python 3. Cuando el enlace
-enviado no es de YouTube, 3Cat ni un archivo directo, el mando pide `<servicio>/resolve?u=<enlace>` y
-abre el resultado (MP4 o HLS, hasta 1080p) en Pantalla. El servicio solo responde a la red local.
+red local que esté siempre encendido (un miniPC, un NAS con Linux…) con Python 3 y ffmpeg. Cuando el
+enlace enviado no es de 3Cat ni un archivo directo (también los de YouTube), el mando pide
+`<servicio>/resolve?u=<enlace>` y abre el resultado (MP4 o HLS, hasta 1080p) en Pantalla. Ahora YouTube
+da el vídeo y el sonido por separado, y la TV no los puede reproducir juntos: el servicio los une con
+ffmpeg, sin recodificar, en un HLS que sirve él mismo (`/hls/`), y la TV empieza al cabo de unos 10
+segundos mientras va llegando el resto. El servicio solo responde a la red local.
 
 Instalación en el ordenador (sin root; se arranca con el `crontab` del usuario y yt-dlp se actualiza cada día):
 
