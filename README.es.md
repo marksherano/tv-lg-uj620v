@@ -197,7 +197,12 @@ enlace enviado no es de 3Cat ni un archivo directo (también los de YouTube), el
 `<servicio>/resolve?u=<enlace>` y abre el resultado (MP4 o HLS, hasta 1080p) en Pantalla. Ahora YouTube
 da el vídeo y el sonido por separado, y la TV no los puede reproducir juntos: el servicio los une con
 ffmpeg, sin recodificar, en un HLS que sirve él mismo (`/hls/`), y la TV empieza al cabo de unos 10
-segundos mientras va llegando el resto. El servicio solo responde a la red local.
+segundos mientras va llegando el resto. La barra de progreso muestra todo el vídeo: si saltas a una parte
+que aún no está preparada, lo vuelve a empezar desde ahí (otros 10 s). Un enlace con minuto (`&t=1m30s`)
+empieza en ese punto, y un enlace de lista (`&list=…`) reproduce sus vídeos uno tras otro (hasta 100), y
+cada uno se prepara cuando le toca. El servicio solo responde a la red local. Con
+[deno](https://deno.com) en `~/.deno/bin` (el servicio lo busca ahí), yt-dlp resuelve los retos de
+JavaScript de YouTube; sin él, muchas direcciones fallan (error 403) y el servicio debe volver a probar.
 
 Instalación en el ordenador (sin root; se arranca con el `crontab` del usuario y yt-dlp se actualiza cada día):
 
@@ -205,6 +210,7 @@ Instalación en el ordenador (sin root; se arranca con el `crontab` del usuario 
 mkdir -p ~/tvlinks && cp tvlinks/tvlinks.py tvlinks/start.sh ~/tvlinks/
 curl -sSL -o ~/tvlinks/yt-dlp https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp
 chmod +x ~/tvlinks/yt-dlp ~/tvlinks/start.sh
+mkdir -p ~/.deno/bin && curl -sSL -o /tmp/deno.zip https://github.com/denoland/deno/releases/latest/download/deno-x86_64-unknown-linux-gnu.zip && unzip -o /tmp/deno.zip -d ~/.deno/bin
 (crontab -l; echo '@reboot $HOME/tvlinks/start.sh'; echo '*/5 * * * * $HOME/tvlinks/start.sh'
  echo '30 5 * * * python3 $HOME/tvlinks/yt-dlp -U >> $HOME/tvlinks/update.log 2>&1') | crontab -
 ~/tvlinks/start.sh

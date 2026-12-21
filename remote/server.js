@@ -257,6 +257,7 @@ http.createServer(function (req, res) {
   if (p.indexOf('/share/') === 0) return share.serve(req, res, p.slice(7));
   // reports from this project's TV apps (file:// pages): checked by address inside, not by Origin
   if (p === '/api/now') return now.report(req, res);
+  if (p === '/api/resolve') return share.resolveFor(req, res, q);
   if (p.indexOf('/api/') === 0 && !apiGuard(req, res, p)) return;
   if (p === '/api/upload') return share.upload(req, res, q);
   if (p === '/api/compartir') return share.compartir(req, res, q);

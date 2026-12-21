@@ -126,6 +126,9 @@ module.exports = function (luna, send) {
       return luna('luna://com.webos.applicationManager/launch', { id: 'cat.tresc.lite', params: { play: m[1] } },
         function (r) { send(res, 200, r); });
     }
+    var yt = /(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|live\/|embed\/))([A-Za-z0-9_-]{11})/.exec(u);
+    var list = /youtu\.?be/.test(u) && /[?&]list=([A-Za-z0-9_-]+)/.exec(u);
+    if (yt || list) return youtube(u, yt && yt[1], list && list[1], ytTime(u), res);
     var ext = path.extname(u.split(/[?#]/)[0]).toLowerCase();
     var type = /\.(mp4|m4v|mov|webm|mkv|m3u8)$/.test(ext) ? 'video' : (/\.(jpe?g|png|gif|webp)$/.test(ext) ? 'photo' : null);
     // YouTube and any other video page: tvlinks (yt-dlp) finds the video and it opens in Pantalla
@@ -210,34 +213,100 @@ module.exports = function (luna, send) {
     },
 
     // POST /api/share/url?u=<link>  — YouTube, 3Cat, a direct photo/video URL or any page yt-dlp knows
-    url: openUrl
+    url: openUrl,
+
+    // GET /api/resolve?u=<page>[&t=<s>] for Pantalla on this TV (a file:// page, so it is checked by
+    // address, not by Origin): resolves one video of a playlist when it comes up, or the same video
+    // again from another point when seeking where the joined stream does not reach
+    resolveFor: function (req, res, q) {
+      var ip = String(req.socket.remoteAddress || '');
+      var head = { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' };
+      if (!/^(::ffff:)?127\.|^::1$/.test(ip)) { res.writeHead(403, head); return res.end('{}'); }
+      var u = String(q.u || ''), t = Math.max(0, Math.floor(+q.t || 0));
+      if (!/^https?:\/\//i.test(u)) { res.writeHead(400, head); return res.end(JSON.stringify({ error: T('enllaç no vàlid') })); }
+      tvlinks('/resolve?u=' + encodeURIComponent(u) + (t ? '&t=' + t : ''), function (err, j) {
+        res.writeHead(200, head);
+        res.end(JSON.stringify(err || !j.url ? { error: err || T("no s'ha trobat el vídeo") } : videoItem(u, j)));
+      });
+    }
   };
 
-  function show(url, type, name, res) {
+  function launch(items, start, res) {
     luna('luna://com.webos.applicationManager/launch',
-      { id: VIEWER, params: { items: [{ url: url, type: type, name: name }], lang: msgs.lang() } },
+      { id: VIEWER, params: { items: items, start: start || 0, lang: msgs.lang() } },
       function (r) { send(res, 200, r); });
   }
+  function show(url, type, name, res) { launch([{ url: url, type: type, name: name }], 0, res); }
 
-  function resolveAndShow(u, res) {
+  // GET <tvlinks><pathq>: cb(error text or null, answer)
+  function tvlinks(pathq, cb) {
     var done = false, base;
-    function fail(msg) { if (!done) { done = true; send(res, 200, { returnValue: false, error: msg }); } }
+    function end(err, j) { if (!done) { done = true; cb(err, j); } }
     try { base = JSON.parse(fs.readFileSync(CONFIG, 'utf8')).tvlinks; } catch (e) { /* no config */ }
-    if (!base) return fail(T('Només enllaços de 3Cat o de fotos i vídeos directes (el servei tvlinks no està configurat)'));
-    var req = http.get(base.replace(/\/+$/, '') + '/resolve?u=' + encodeURIComponent(u), function (r) {
+    if (!base) return end(T('Només enllaços de 3Cat o de fotos i vídeos directes (el servei tvlinks no està configurat)'));
+    var req = http.get(base.replace(/\/+$/, '') + pathq, function (r) {
       var body = '';
       r.setEncoding('utf8');
       r.on('data', function (c) { body += c; });
       r.on('end', function () {
         var j;
-        try { j = JSON.parse(body); } catch (e) { return fail(T('resposta estranya del servei tvlinks')); }
-        if (!j.url) return fail(j.error ? T(j.error) : T("no s'ha trobat el vídeo"));   // tvlinks answers in Catalan
-        done = true;
-        if (j.title) remember(u, j.title);
-        show(j.url, 'video', j.title || u, res);
+        try { j = JSON.parse(body); } catch (e) { return end(T('resposta estranya del servei tvlinks')); }
+        if (j.error) return end(T(j.error));   // tvlinks answers in Catalan
+        end(null, j);
       });
     });
-    req.setTimeout(100000, function () { req.abort(); fail(T('el servei tvlinks ha trigat massa')); });
-    req.on('error', function () { fail(T("el servei tvlinks no respon (l'ordinador és encès?)")); });
+    req.setTimeout(100000, function () { req.abort(); end(T('el servei tvlinks ha trigat massa')); });
+    req.on('error', function () { end(T("el servei tvlinks no respon (l'ordinador és encès?)")); });
+  }
+
+  // A video for Pantalla. page: the link, to resolve it again from another point; dur: its length;
+  // off: where the stream begins (tvlinks joins YouTube from the start point, so its time 0 is there);
+  // at: where Pantalla must seek once it loads (a direct URL that starts from the beginning).
+  function videoItem(page, j) {
+    var off = j.offset || 0;
+    return { url: j.url, type: 'video', name: j.title || page, page: page, dur: j.duration || 0,
+             off: off, at: Math.max(0, (j.start || 0) - off) };
+  }
+
+  function resolveAndShow(u, res, t, page) {
+    tvlinks('/resolve?u=' + encodeURIComponent(page || u) + (t ? '&t=' + t : ''), function (err, j) {
+      if (err || !j.url) return send(res, 200, { returnValue: false, error: err || T("no s'ha trobat el vídeo") });
+      if (j.title) remember(u, j.title);
+      launch([videoItem(page || u, j)], 0, res);
+    });
+  }
+
+  // "t=90", "t=90s", "t=1m30s", "t=1h2m3s" (also "start=") -> seconds
+  function ytTime(u) {
+    var m = /[?&#](?:t|start)=([0-9hms]+)/.exec(u), s = 0, part, re = /(\d+)([hms]?)/g;
+    if (!m) return 0;
+    while ((part = re.exec(m[1]))) s += +part[1] * (part[2] === 'h' ? 3600 : part[2] === 'm' ? 60 : 1);
+    return s;
+  }
+
+  // YouTube: one video, or a playlist (list=…) that Pantalla plays in order, starting at the video of
+  // the link. Only the first one is resolved now; Pantalla asks for each of the others when it comes up.
+  function youtube(u, id, list, t, res) {
+    var page = id ? 'https://www.youtube.com/watch?v=' + id : null;
+    if (!list) return resolveAndShow(u, res, t, page);
+    tvlinks('/list?u=' + encodeURIComponent('https://www.youtube.com/playlist?list=' + list), function (err, j) {
+      if (err || !j.items || !j.items.length) {
+        if (page) return resolveAndShow(u, res, t, page);   // a private or odd list: just the video
+        return send(res, 200, { returnValue: false, error: err || T("no s'ha trobat el vídeo") });
+      }
+      var items = j.items.map(function (e) { return { type: 'video', name: e.title || e.url, page: e.url, dur: e.duration || 0 }; });
+      var i = 0;
+      if (id) {
+        i = -1;
+        items.forEach(function (e, k) { if (i < 0 && e.page.indexOf('v=' + id) >= 0) i = k; });
+        if (i < 0) { items.unshift({ type: 'video', name: page, page: page, dur: 0 }); i = 0; }
+      }
+      tvlinks('/resolve?u=' + encodeURIComponent(items[i].page) + (t ? '&t=' + t : ''), function (err2, r) {
+        if (err2 || !r.url) return send(res, 200, { returnValue: false, error: err2 || T("no s'ha trobat el vídeo") });
+        items[i] = videoItem(items[i].page, r);
+        remember(u, j.title || r.title);
+        launch(items, i, res);
+      });
+    });
   }
 };
