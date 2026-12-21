@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#111318">
+<title data-t>Veure la TV</title>
+<link rel="icon" type="image/png" sizes="32x32" href="/icon-32.png">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="manifest" href="/manifest.json">
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; background: #111318; color: #eef0f3; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  main { max-width: 720px; margin: 0 auto; padding: 14px 16px calc(40px + env(safe-area-inset-bottom, 0px)); }
+  header { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+  header a { color: #8b93a1; text-decoration: none; font-size: 15px; }
+  h1 { font-size: 20px; margin: 0; flex: 1; }
+  /* the TV picture, always 16:9 */
+  .scr { position: relative; width: 100%; padding-top: 56.25%; background: #000; border-radius: 12px; overflow: hidden; }
+  .scr img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: contain; }
+  #msg { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); text-align: center; color: #c8ccd4;
+    font-size: 14px; padding: 0 20px; text-shadow: 0 1px 3px #000; }
+  .ctl { display: flex; align-items: center; gap: 10px; margin: 10px 0 14px; font-size: 13px; color: #8b93a1; }
+  .ctl .sp { flex: 1; }
+  button, select { font: inherit; color: inherit; border: 0; background: #1f232b; border-radius: 14px; cursor: pointer; touch-action: manipulation; }
+  .ctl button, .ctl select { height: 40px; padding: 0 14px; font-size: 14px; }
+  button:active, button.down { background: #353b47; }
+  .pad { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 62px); gap: 8px; max-width: 420px; margin: 0 auto; }
+  .pad button { font-size: 22px; }
+  .pad .ok { background: #c8102e; font-size: 18px; font-weight: 700; border-radius: 50%; }
+  .pad .corner { font-size: 14px; background: #181b21; }
+  .sub { font-size: 13px; color: #8b93a1; margin: 14px 0 0; line-height: 1.45; text-align: center; }
+  .langsel { margin: 26px 0 0; text-align: center; }
+  .langsel select { font-size: 14px; color: #c8ccd4; padding: 8px 12px; border-radius: 10px; }
+  /* phone turned sideways: only the picture */
+  @media (orientation: landscape) and (max-height: 520px) {
+    main { max-width: none; padding: 0; }
+    header, .ctl, .pad, .sub, .langsel { display: none; }
+    .scr { padding-top: 0; height: 100vh; border-radius: 0; }
+  }
+</style>
+<script src="/i18n.js"></script>
+</head>
+<body>
+<main>
+  <header><a href="/" data-t>‹ Comandament</a><h1 data-t>Veure la TV</h1></header>
+
+  <div class="scr"><img id="img" alt=""><div id="msg" data-t>connectant…</div></div>
+
+  <div class="ctl">
+    <button id="pause" data-t>⏸ Atura</button>
+    <select id="q" aria-label="Qualitat">
+      <option value="s" data-t>Normal</option>
+      <option value="m" data-t>Alta</option>
+      <option value="l" data-t>Màxima</option>
+    </select>
+    <span class="sp"></span><span id="fps"></span>
+  </div>
+
+  <div class="pad">
+    <button data-k="BACK" class="corner" data-t>↩ Enrere</button><button data-k="UP">▲</button><button data-k="HOME" class="corner" data-t>⌂ Inici</button>
+    <button data-k="LEFT">◀</button><button data-k="ENTER" class="ok">OK</button><button data-k="RIGHT">▶</button>
+    <button data-k="VOLUMEDOWN" class="corner">🔉 −</button><button data-k="DOWN">▼</button><button data-k="VOLUMEUP" class="corner">🔊 +</button>
+  </div>
+  <div class="sub" data-t>Sense so i a unes quantes imatges per segon. Netflix i altres apps protegides poden sortir en negre. Gira el mòbil per veure-ho més gran.</div>
+
+  <div class="langsel"><select id="lang" aria-label="Idioma / Language"></select></div>
+</main>
+<script>
+  translatePage(); langPicker();
+  function $(id) { return document.getElementById(id); }
+  var img = $('img'), msgEl = $('msg'), q = 's', on = true, busy = false, frames = 0, GAP = 250;
+  try { q = localStorage.getItem('shotq') || 's'; } catch (e) { /* no storage */ }
+  $('q').value = q;
+
+  function msg(t) { msgEl.textContent = t; msgEl.style.display = t ? '' : 'none'; }
+
+  // one picture at a time: ask for the next one when the last has arrived (at most 4 a second)
+  function next() {
+    if (!on || busy || document.hidden) return;
+    busy = true;
+    var t0 = Date.now();
+    fetch('/api/shot?q=' + q + '&t=' + t0, { cache: 'no-store' }).then(function (r) {
+      if (!r.ok) throw new Error(r.status);
+      return r.blob();
+    }).then(function (b) {
+      var old = img.src;
+      img.src = URL.createObjectURL(b);
+      if (old.indexOf('blob:') === 0) URL.revokeObjectURL(old);
+      frames++; msg('');
+      busy = false;
+      setTimeout(next, Math.max(0, GAP - (Date.now() - t0)));
+    }).catch(function () {
+      busy = false;
+      msg(T('No es pot veure la pantalla de la TV (és apagada?)'));
+      setTimeout(next, 3000);
+    });
+  }
+  setInterval(function () { $('fps').textContent = on && !document.hidden ? T('{0} imatges/s', frames) : ''; frames = 0; }, 1000);
+  document.addEventListener('visibilitychange', next);
+
+  $('pause').addEventListener('click', function () {
+    on = !on;
+    $('pause').textContent = T(on ? '⏸ Atura' : '▶ Continua');
+    if (on) next(); else msg(T('Aturat'));
+  });
+  $('q').addEventListener('change', function () {
+    q = $('q').value;
+    try { localStorage.setItem('shotq', q); } catch (e) { /* no storage */ }
+  });
+
+  // keys act when the finger lifts without sliding (like the remote page), arrows repeat when held
+  var REPEAT = { UP: 1, DOWN: 1, LEFT: 1, RIGHT: 1, VOLUMEUP: 1, VOLUMEDOWN: 1 };
+  function key(k) {
+    if (navigator.vibrate) navigator.vibrate(15);
+    fetch('/api/key?k=' + k, { method: 'POST' }).catch(function () {});
+  }
+  document.querySelectorAll('[data-k]').forEach(function (el) {
+    var k = el.getAttribute('data-k'), x = 0, y = 0, armed = false, held = false, timer = null;
+    function cancel() { armed = false; clearTimeout(timer); clearInterval(timer); el.classList.remove('down'); }
+    el.addEventListener('pointerdown', function (e) {
+      if (e.button) return;
+      armed = true; held = false; x = e.clientX; y = e.clientY; el.classList.add('down');
+      if (REPEAT[k]) timer = setTimeout(function () { held = true; key(k); timer = setInterval(function () { key(k); }, 160); }, 400);
+    });
+    el.addEventListener('pointermove', function (e) { if (armed && Math.abs(e.clientX - x) + Math.abs(e.clientY - y) > 12) cancel(); });
+    el.addEventListener('pointerup', function () { var go = armed && !held; cancel(); if (go) key(k); });
+    el.addEventListener('pointercancel', cancel);
+    el.addEventListener('pointerleave', cancel);
+    el.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  });
+
+  next();
+</script>
+</body>
+</html>

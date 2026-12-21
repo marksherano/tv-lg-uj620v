@@ -50,7 +50,10 @@ var T_ES = {
   "ENRERE sortir": "ATRÁS salir",
   "No s'ha pogut obrir la foto": "No se ha podido abrir la foto",
   "Aquesta TV no pot reproduir aquest vídeo": "Esta TV no puede reproducir este vídeo",
-  "Carregant…": "Cargando…"
+  "Carregant…": "Cargando…",
+  "▲ gira · ▼ omple la pantalla · ": "▲ gira · ▼ llena la pantalla · ",
+  "Foto": "Foto",
+  "Vídeo": "Vídeo"
 };
 
 var T_EN = {
@@ -66,5 +69,8 @@ var T_EN = {
   "ENRERE sortir": "BACK exit",
   "No s'ha pogut obrir la foto": "Couldn't open the photo",
   "Aquesta TV no pot reproduir aquest vídeo": "This TV can't play this video",
-  "Carregant…": "Loading…"
+  "Carregant…": "Loading…",
+  "▲ gira · ▼ omple la pantalla · ": "▲ rotate · ▼ fill the screen · ",
+  "Foto": "Photo",
+  "Vídeo": "Video"
 };
