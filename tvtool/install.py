@@ -72,7 +72,7 @@ def remove_app(sh, folder):
 def install_remote(sh):
     sh.run('mkdir -p ' + REMOTE, 3)
     files = [f for f in sorted(os.listdir(os.path.join(ROOT, 'remote')))
-             if f != 'remote-init' and not f.startswith('config')]
+             if f != 'remote-init' and not f.startswith('config') and not f.endswith('.md')]
     for f in files:
         say('remote: pujant ' + f + '…')
         ok, out = push.push(os.path.join(ROOT, 'remote', f), REMOTE + f, sh); check(ok, f + ': ' + out)
